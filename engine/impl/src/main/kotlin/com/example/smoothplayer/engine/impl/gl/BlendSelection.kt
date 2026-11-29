@@ -44,3 +44,24 @@ internal fun pickBlendPair(ptsUs: LongArray, contentUs: Long, maxGapUs: Long): B
     val t = ((contentUs - ptsUs[a]).toDouble() / gapUs).toFloat().coerceIn(0f, 1f)
     return BlendPick(a, b, t)
 }
+
+/**
+ * A pair this close together is not interpolated: the video already has a frame for about every refresh (a 60 fps
+ * clip on a 60 Hz screen), so an in-between would only replace a real frame with a made one. The margin covers
+ * timestamp jitter and 59.94 fps clips.
+ */
+internal const val NO_ROOM_GAP_RATIO = 1.1
+
+/**
+ * Shows the nearer real frame of [pick] when its two frames are no further apart than about one refresh
+ * ([vsyncPeriodUs]), since there is no room for a frame between them. Any other pick is returned as it is.
+ */
+internal fun snapWhenNoRoom(pick: BlendPick, ptsUs: LongArray, vsyncPeriodUs: Long): BlendPick {
+    if (pick.a == pick.b || vsyncPeriodUs <= 0L) return pick
+    val gapUs = ptsUs[pick.b] - ptsUs[pick.a]
+    if (gapUs > vsyncPeriodUs * NO_ROOM_GAP_RATIO) return pick
+    val nearer = if (pick.t < HALF) pick.a else pick.b
+    return BlendPick(nearer, nearer, 0f)
+}
+
+private const val HALF = 0.5f

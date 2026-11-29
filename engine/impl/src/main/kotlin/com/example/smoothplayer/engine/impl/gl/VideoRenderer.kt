@@ -362,7 +362,7 @@ internal class VideoRenderer(
     private fun onVsync(presentNs: Long, periodNs: Long) {
         if (windowSurface == null) return
         val contentUs = pacer?.displayContentUsOrNull(presentNs)
-        val pick = chooseFrames(contentUs) ?: return
+        val pick = chooseFrames(contentUs, periodNs / NANOS_PER_MICRO) ?: return
         governor.onThermal(telemetry.thermalHeadroom, System.nanoTime())
         present(presentNs, pick)
         // A held frame (scene cut, heat or GPU fallback) is a draw of A, the same as Duplicate's.
@@ -373,13 +373,17 @@ internal class VideoRenderer(
     /**
      * The two frames to show at [contentUs]. In duplicate mode, or while the clock has no reference point, that is the
      * newest frame. In blend mode it is the pair around the content time, falling back to the newest frame when no
-     * frame is at or before that time.
+     * frame is at or before that time. When the video has a frame for about every refresh, the nearer real frame is
+     * shown instead of an in-between (the diagnostic views still get the pair, since they show the pair's field).
      */
     @GlThread
-    private fun chooseFrames(contentUs: Long?): BlendPick? {
+    private fun chooseFrames(contentUs: Long?, vsyncPeriodUs: Long): BlendPick? {
         val frames = ring ?: return null
         if (usesFramePairs && contentUs != null) {
-            pickBlendPair(frames.ptsArray(), contentUs, MAX_BLEND_GAP_US)?.let { return it }
+            val ptsUs = frames.ptsArray()
+            pickBlendPair(ptsUs, contentUs, MAX_BLEND_GAP_US)?.let { pick ->
+                return if (debugView == DebugView.Off) snapWhenNoRoom(pick, ptsUs, vsyncPeriodUs) else pick
+            }
         }
         return latestPick()
     }
