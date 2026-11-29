@@ -59,6 +59,13 @@ internal data class WarpPolicyConfig(
     val cutLowConfidence: Float = 0.7f,
     /** A histogram change this large is a cut on its own, even where the search found something to match. */
     val cutHistogramAlone: Float = 1.0f,
+    /**
+     * Next to nothing matched with a moderate tone change is a cut too. On the C6 clip (phone run of 2026-11-29) three
+     * real cuts, from a smooth fractal to a detailed texture of similar brightness, gave 1.00 unmatched and 0.40 to
+     * 0.46 tone change and were missed. Fast motion on the racing clip gave 0.83 unmatched and 0.41: still not a cut.
+     */
+    val cutNoneMatched: Float = 0.95f,
+    val cutNoneMatchedHistogram: Float = 0.35f,
     /** The plan's "over ~40% low-confidence blocks: blend". */
     val lowConfidenceEnter: Float = 0.40f,
     val lowConfidenceExit: Float = 0.30f,
@@ -88,7 +95,8 @@ internal data class WarpPolicyConfig(
  */
 internal fun isSceneCut(stats: PairStats, config: WarpPolicyConfig = WarpPolicyConfig()): Boolean =
     stats.histogramDistance >= config.cutHistogramAlone ||
-        (stats.histogramDistance >= config.cutHistogramDistance && stats.lowConfidenceFraction >= config.cutLowConfidence)
+        (stats.histogramDistance >= config.cutHistogramDistance && stats.lowConfidenceFraction >= config.cutLowConfidence) ||
+        (stats.histogramDistance >= config.cutNoneMatchedHistogram && stats.lowConfidenceFraction >= config.cutNoneMatched)
 
 /**
  * The CPU reference of the motion stats pass (motion_stats.comp): the low-confidence share of [field]'s textured

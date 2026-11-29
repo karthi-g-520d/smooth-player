@@ -48,7 +48,8 @@ const float MAX_LUMA = 255.0;
 // The same rule as isSceneCut in WarpPolicy.kt.
 bool isSceneCut(float lowConfidence, float histogram) {
     return histogram >= CUT_HISTOGRAM_ALONE ||
-        (histogram >= CUT_HISTOGRAM_DISTANCE && lowConfidence >= CUT_LOW_CONFIDENCE);
+        (histogram >= CUT_HISTOGRAM_DISTANCE && lowConfidence >= CUT_LOW_CONFIDENCE) ||
+        (histogram >= CUT_NONE_MATCHED_HISTOGRAM && lowConfidence >= CUT_NONE_MATCHED);
 }
 
 int binOf(highp sampler2D luma, ivec2 p) {

@@ -75,6 +75,14 @@ class WarpPolicyTest {
     }
 
     @Test
+    fun `nothing matching with a moderate tone change is a cut, as the fractal to texture cuts on the C6 clip`() {
+        assertTrue(isSceneCut(PairStats(lowConfidenceFraction = 1.0f, histogramDistance = 0.40f)))
+        assertTrue(isSceneCut(PairStats(lowConfidenceFraction = 1.0f, histogramDistance = 0.46f)))
+        // The texture pan's wrap jumps content but keeps its tones: left to the warp's per-pixel confidence.
+        assertFalse(isSceneCut(PairStats(lowConfidenceFraction = 1.0f, histogramDistance = 0.08f)))
+    }
+
+    @Test
     fun `flat frames have no textured blocks, so they count as fully confident and never as a cut`() {
         val stats = statsOf(plane { _, _ -> FLAT_LEVEL }, plane { _, _ -> FLAT_LEVEL + 1 })
         assertEquals(0f, stats.lowConfidenceFraction, 0f)
