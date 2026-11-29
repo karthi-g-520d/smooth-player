@@ -3,6 +3,7 @@ package com.example.smoothplayer.feature.player.playback
 import com.example.smoothplayer.engine.api.model.DebugView
 import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 
 /** Pure state transitions for the player screen. No Android imports, so it runs in JVM tests. */
 internal object PlayerReducer {
@@ -20,6 +21,7 @@ internal object PlayerReducer {
         PlayerEvent.BenchToggled -> state.copy(benchRunning = !state.benchRunning)
         PlayerEvent.InterpolationToggled -> state.copy(interpolation = state.interpolation.other())
         PlayerEvent.DebugViewCycled -> state.copy(debugView = state.debugView.next())
+        PlayerEvent.RefreshToggled -> state.copy(refresh = state.refresh.other())
         PlayerEvent.FullscreenToggled -> state.copy(fullscreen = !state.fullscreen)
     }
 
@@ -28,6 +30,11 @@ internal object PlayerReducer {
         InterpolationMode.Duplicate -> InterpolationMode.Blend
         InterpolationMode.Blend -> InterpolationMode.MotionCompensated
         InterpolationMode.MotionCompensated -> InterpolationMode.Duplicate
+    }
+
+    private fun RefreshTarget.other(): RefreshTarget = when (this) {
+        RefreshTarget.Hz60 -> RefreshTarget.Hz120
+        RefreshTarget.Hz120 -> RefreshTarget.Hz60
     }
 
     /** Normal picture, then motion vectors, match error and warp confidence, then back to normal. */

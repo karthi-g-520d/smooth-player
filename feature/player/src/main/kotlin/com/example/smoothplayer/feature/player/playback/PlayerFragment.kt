@@ -21,6 +21,7 @@ import com.example.smoothplayer.engine.api.model.MICROS_PER_SECOND
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.Nanos
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import com.example.smoothplayer.engine.api.model.WarpFallback
 import com.example.smoothplayer.feature.player.BuildConfig
@@ -128,6 +129,12 @@ public class PlayerFragment(
                 InterpolationMode.MotionCompensated -> R.string.player_mode_motion
             },
         )
+        refreshButton.setText(
+            when (state.refresh) {
+                RefreshTarget.Hz60 -> R.string.player_refresh_60
+                RefreshTarget.Hz120 -> R.string.player_refresh_120
+            },
+        )
         viewButton.setText(
             when (state.debugView) {
                 DebugView.Off -> R.string.player_view_normal
@@ -209,7 +216,8 @@ public class PlayerFragment(
             drawCpuP95?.let { getString(R.string.player_stats_gpu, it.value / NANOS_PER_MILLI) } ?: notAvailable(),
             statsPollMax?.let { getString(R.string.player_stats_gpu, it.value / NANOS_PER_MILLI) } ?: notAvailable(),
         )
-        val withWarp = warpText()?.let { "$text\n$cpu\n$it" } ?: "$text\n$cpu"
+        val pictures = getString(R.string.player_stats_pictures, displayFps, generatedFps, outputFps)
+        val withWarp = warpText()?.let { "$pictures\n$text\n$cpu\n$it" } ?: "$pictures\n$text\n$cpu"
         val withBench = "$withWarp\n${benchText()}"
         val withBuild = "$withBench\n${getString(R.string.player_build, BuildConfig.BUILD_ID)}"
         val withLog = logPath?.let { "$withBuild\n${getString(R.string.player_log_saved, it)}" } ?: withBuild
@@ -290,6 +298,7 @@ public class PlayerFragment(
         logButton.setOnClickListener { viewModel.onEvent(PlayerEvent.LoggingToggled) }
         benchButton.setOnClickListener { viewModel.onEvent(PlayerEvent.BenchToggled) }
         modeButton.setOnClickListener { viewModel.onEvent(PlayerEvent.InterpolationToggled) }
+        refreshButton.setOnClickListener { viewModel.onEvent(PlayerEvent.RefreshToggled) }
         viewButton.setOnClickListener { viewModel.onEvent(PlayerEvent.DebugViewCycled) }
         fullscreenButton.setOnClickListener { viewModel.onEvent(PlayerEvent.FullscreenToggled) }
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {

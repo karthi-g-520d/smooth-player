@@ -6,6 +6,7 @@ import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -109,6 +110,14 @@ class PlayerReducerTest {
         val motion = PlayerReducer.reduce(blend, PlayerEvent.InterpolationToggled)
         assertEquals(InterpolationMode.MotionCompensated, motion.interpolation)
         assertEquals(InterpolationMode.Duplicate, PlayerReducer.reduce(motion, PlayerEvent.InterpolationToggled).interpolation)
+    }
+
+    @Test
+    fun `the refresh button switches between 60 and 120 Hz`() {
+        assertEquals(RefreshTarget.Hz60, PlayerUiState().refresh)
+        val fast = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.RefreshToggled)
+        assertEquals(RefreshTarget.Hz120, fast.refresh)
+        assertEquals(RefreshTarget.Hz60, PlayerReducer.reduce(fast, PlayerEvent.RefreshToggled).refresh)
     }
 
     @Test

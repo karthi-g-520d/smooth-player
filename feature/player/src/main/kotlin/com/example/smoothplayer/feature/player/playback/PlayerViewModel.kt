@@ -63,6 +63,7 @@ public class PlayerViewModel(
             PlayerEvent.BenchToggled -> toggleBench()
             PlayerEvent.InterpolationToggled -> engine.setInterpolationMode(_uiState.value.interpolation)
             PlayerEvent.DebugViewCycled -> engine.setDebugView(_uiState.value.debugView)
+            PlayerEvent.RefreshToggled -> engine.setRefreshTarget(_uiState.value.refresh)
             PlayerEvent.FullscreenToggled -> Unit
             is PlayerEvent.EngineStateChanged -> if (event.state == EngineState.Ended) loopIfBenchmarking()
             is PlayerEvent.PositionChanged -> Unit

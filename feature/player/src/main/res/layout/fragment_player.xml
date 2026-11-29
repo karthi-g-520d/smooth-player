@@ -83,6 +83,13 @@
             android:text="@string/player_mode_duplicate" />
 
         <Button
+            android:id="@+id/refreshButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/dimen_player_spacing"
+            android:text="@string/player_refresh_60" />
+
+        <Button
             android:id="@+id/viewButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

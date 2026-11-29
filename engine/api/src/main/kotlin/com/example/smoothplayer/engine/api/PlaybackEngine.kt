@@ -5,6 +5,7 @@ import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -60,6 +61,9 @@ public interface PlaybackEngine {
 
     /** Chooses a diagnostic view in place of the normal picture. Takes effect on the next refresh. */
     public fun setDebugView(view: DebugView)
+
+    /** Asks the display for [target]'s refresh rate. Takes effect within a few refreshes, if the device allows it. */
+    public fun setRefreshTarget(target: RefreshTarget)
 
     /** Releases all resources. The engine cannot be reused after this; create a new instance. */
     public fun release()

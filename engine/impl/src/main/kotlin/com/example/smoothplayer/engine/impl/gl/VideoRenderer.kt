@@ -14,6 +14,7 @@ import com.example.smoothplayer.engine.api.model.DebugView
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.Nanos
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import com.example.smoothplayer.engine.api.model.WarpFallback
 import com.example.smoothplayer.engine.impl.clock.MasterClock
@@ -85,7 +86,6 @@ private const val TEXTURE_MATRIX_SIZE = 16
 private const val ROTATION_MATRIX_SIZE = 4
 private const val QUAD_HALF_EXTENT = 1f
 private const val NANOS_PER_MICRO = 1_000L
-private const val TARGET_REFRESH_HZ = 60f
 private const val NO_PENDING_SLOT = -1
 
 /**
@@ -199,6 +199,8 @@ internal class VideoRenderer(
     @Volatile private var contentRotation = 0
     @Volatile private var mode = initialMode
     @Volatile private var debugView = DebugView.Off
+    private var refreshTarget = RefreshTarget.Hz60 // GL thread only
+    private var windowSurfaceHandle: Surface? = null // the attached window's Surface, for refresh-rate requests
 
     /** Runs on the GL thread after each arriving frame is in the ring. The decoder releases the next frame from it. */
     @Volatile var onFrameCopied: (() -> Unit)? = null
@@ -295,12 +297,21 @@ internal class VideoRenderer(
         debugView = view
     }
 
+    /** Asks the display for [target]'s rate now, if a window is attached, and on every later attach. */
+    fun setRefreshTarget(target: RefreshTarget) {
+        handler.post {
+            refreshTarget = target
+            windowSurfaceHandle?.let(::requestRefreshRate)
+        }
+    }
+
     /** Draws into [surface]. Redraws the newest frame straight away if one exists, so a rotation does not go black. */
     fun attachWindow(surface: Surface, width: Int, height: Int) {
         handler.post {
             val eglCore = core ?: return@post
-            requestRefreshRate(surface)
             detachWindowOnGlThread()
+            windowSurfaceHandle = surface
+            requestRefreshRate(surface)
             windowSurface = eglCore.createWindowSurface(surface)
             windowWidth = width
             windowHeight = height
@@ -394,7 +405,7 @@ internal class VideoRenderer(
         // The three-argument setFrameRate is API 31. The two-argument form from API 30 is not used here.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         surface.setFrameRate(
-            TARGET_REFRESH_HZ,
+            refreshTarget.hz,
             Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
             Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
         )
@@ -760,13 +771,15 @@ internal class VideoRenderer(
             }
             DebugView.Off -> Unit
         }
+        val inBetween = pick.a != pick.b && pick.t > 0f
         if (mode != InterpolationMode.MotionCompensated) {
+            if (inBetween) telemetry.onGeneratedDraw()
             drawBlend(frames.frameTexture(pick.a), frames.frameTexture(pick.b), pick.t, rotation)
             return
         }
         val decision = decideWarp(frames, pick)
-        val inBetween = pick.a != pick.b && pick.t > 0f
         if (inBetween) telemetry.onInBetweenDraw(inBetweenReason(decision))
+        if (inBetween && decision != DRAW_HOLD) telemetry.onGeneratedDraw()
         when {
             decision == DRAW_WARP && inBetween -> {
                 val timed = probeWarp
@@ -953,6 +966,7 @@ internal class VideoRenderer(
 
     @GlThread
     private fun detachWindowOnGlThread() {
+        windowSurfaceHandle = null
         val eglCore = core ?: return
         val target = windowSurface ?: return
         eglCore.makeCurrent()

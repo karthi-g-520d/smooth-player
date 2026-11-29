@@ -17,6 +17,7 @@ import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.MICROS_PER_SECOND
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import com.example.smoothplayer.engine.impl.clock.MasterClock
 import com.example.smoothplayer.engine.impl.clock.WallClock
@@ -65,6 +66,7 @@ public class DefaultPlaybackEngine(
     @Volatile private var source: OpenSource? = null
     @Volatile private var interpolation = InterpolationMode.Duplicate
     @Volatile private var debugView = DebugView.Off
+    @Volatile private var refreshTarget = RefreshTarget.Hz60
     private var videoDecoder: VideoDecoder? = null
     private var audioDecoder: AudioDecoder? = null
     private var wallClock: WallClock? = null
@@ -192,6 +194,11 @@ public class DefaultPlaybackEngine(
         renderer?.setDebugView(view)
     }
 
+    override fun setRefreshTarget(target: RefreshTarget) {
+        refreshTarget = target
+        renderer?.setRefreshTarget(target)
+    }
+
     override fun release() {
         stopPlayback()
         renderer?.close()
@@ -214,6 +221,7 @@ public class DefaultPlaybackEngine(
     private fun ensureRenderer(): VideoRenderer =
         renderer ?: VideoRenderer(context.assets, telemetry, interpolation).also {
             it.setDebugView(debugView)
+            it.setRefreshTarget(refreshTarget)
             renderer = it
         }
 

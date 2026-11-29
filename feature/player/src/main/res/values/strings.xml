@@ -47,6 +47,9 @@
     <string name="player_mode_duplicate">Mode: duplicate frames</string>
     <string name="player_mode_blend">Mode: blend frames</string>
     <string name="player_mode_motion">Mode: motion-compensated</string>
+    <string name="player_refresh_60">Refresh: 60 Hz</string>
+    <string name="player_refresh_120">Refresh: 120 Hz</string>
+    <string name="player_stats_pictures">pictures/s: real %1$.1f · generated %2$.1f · shown %3$.1f</string>
     <string name="player_stats_warp">warp %1$s · in-betweens warped %2$s · scene cuts %3$d</string>
     <string name="player_stats_cpu">GL draw CPU p95 %1$s · stats poll max %2$s</string>
     <string name="player_stats_in_betweens">since open: warped %1$s · search pending %2$s · not searched %3$s · low conf %4$s · held %5$s</string>

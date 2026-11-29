@@ -6,6 +6,7 @@ import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 
 /** Everything the player screen renders. */
@@ -21,6 +22,8 @@ public data class PlayerUiState(
     val benchRunning: Boolean = false,
     val interpolation: InterpolationMode = InterpolationMode.Duplicate,
     val debugView: DebugView = DebugView.Off,
+    /** The refresh rate asked of the display. 60 Hz by default, the rate the Phase 1 gates are judged at. */
+    val refresh: RefreshTarget = RefreshTarget.Hz60,
     val fullscreen: Boolean = false,
 ) {
     public enum class Phase { Idle, Preparing, Ready, Playing, Paused, Ended, Failed }
@@ -45,6 +48,9 @@ public sealed interface PlayerEvent {
 
     /** The user switched between duplicating and blending frames. The view model forwards the new mode to the engine. */
     public data object InterpolationToggled : PlayerEvent
+
+    /** The user switched between asking for 60 Hz and 120 Hz. The view model forwards the new rate to the engine. */
+    public data object RefreshToggled : PlayerEvent
 
     /** The user stepped to the next diagnostic view. The view model forwards the new view to the engine. */
     public data object DebugViewCycled : PlayerEvent
