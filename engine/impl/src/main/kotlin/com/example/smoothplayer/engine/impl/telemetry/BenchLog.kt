@@ -41,12 +41,14 @@ internal class BenchLog private constructor(
     }
 
     companion object {
-        const val SCHEMA_LINE = "# fi-bench v1"
+        const val SCHEMA_LINE = "# fi-bench v2"
         val COLUMNS = listOf(
             "elapsed_s", "mode", "probe", "display_fps", "content_fps", "runs", "exact_runs", "dropped_total",
             "av_drift_ms", "draw_cpu_p95_ms", "copy_ms", "me_ms", "warp_ms", "thermal_headroom", "thermal_status",
             "battery_pct", "battery_ma", "battery_temp_c", "charging", "brightness", "fallback", "inb_warped",
             "inb_pending", "inb_not_searched", "inb_low_conf", "inb_held", "scene_cuts_total",
+            // v2: the second's last cut, and its non-cut pair with the largest tone change.
+            "cut_unmatched", "cut_tone", "top_pair_unmatched", "top_pair_tone",
         )
 
         /** Opens a new file named after [startMillis] and writes the version line, [meta] and the header. */

@@ -13,7 +13,7 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 
-SCHEMA = "# fi-bench v1"
+SCHEMAS = ("# fi-bench v1", "# fi-bench v2")
 STAGE_BAR_MS = 10.0          # Gate 1: interpolation under 10 ms per generated frame
 SUSTAINED_S = 600            # Gate 1: sustained 10+ minutes
 CADENCE_BAR = 99.0           # Gate 2
@@ -21,6 +21,7 @@ STUTTER_SECOND = 90.0        # a second under this cadence counts as a stutter
 BATTERY_RATIO_BAR = 1.5      # Gate 4: at most 1.5x the drain of baseline playback
 SEVERE_THERMAL = 3           # PowerManager.THERMAL_STATUS_SEVERE
 MIN_BATTERY_FIT_S = 600      # under 10 minutes, a 1% battery step is too coarse to fit
+NEAR_MISS_TONE = 0.3            # a non-cut pair with this much tone change is worth listing
 LOOP_SEAM_MS = 10_000          # a drift this large is the loop seek, not sync
 THERMAL_NAMES = ["none", "light", "moderate", "severe", "critical", "emergency", "shutdown"]
 
@@ -37,8 +38,8 @@ def read_runs(path):
     meta, lines = {}, []
     with open(path, newline="", encoding="utf-8") as f:
         first = f.readline().strip()
-        if first != SCHEMA:
-            sys.exit(f"{path}: expected '{SCHEMA}', got '{first}'")
+        if first not in SCHEMAS:
+            sys.exit(f"{path}: expected one of {SCHEMAS}, got '{first}'")
         for line in f:
             if line.startswith("# "):
                 key, _, value = line[2:].strip().partition("=")
@@ -158,6 +159,10 @@ def summarize(run):
         if r["fallback"]:
             fallback_rows[r["fallback"]] = fallback_rows.get(r["fallback"], 0) + 1
     cuts = [num(r, "scene_cuts_total") for r in rows]
+    # v2 logs: each second's last cut and its biggest non-cut tone change, to calibrate the cut rule.
+    cut_stats = [(num(r, "elapsed_s"), num(r, "cut_unmatched"), num(r, "cut_tone")) for r in rows if r.get("cut_tone")]
+    near_misses = [(num(r, "elapsed_s"), num(r, "top_pair_unmatched"), num(r, "top_pair_tone")) for r in rows
+                   if r.get("top_pair_tone") and num(r, "top_pair_tone") >= NEAR_MISS_TONE]
 
     return {
         "clip": run.meta.get("clip", ""), "size": run.meta.get("size", ""), "label": run.meta.get("label", ""),
@@ -172,6 +177,7 @@ def summarize(run):
         "temp_max": max(temps) if temps else None,
         "brightness": statistics.median(brightness) if brightness else None,
         "inb": inb, "inb_total": inb_total, "fallback_rows": fallback_rows,
+        "cut_stats": cut_stats, "near_misses": near_misses,
         "cuts": (cuts[-1] - cuts[0]) if cuts and None not in (cuts[0], cuts[-1]) else None,
     }
 
@@ -247,6 +253,12 @@ def render(summaries):
             lines.append("| Seconds per fallback state | " + ", ".join(f"{k} {v}" for k, v in s["fallback_rows"].items()) + " |")
         if s["cuts"] is not None and s["mode"] == "MotionCompensated":
             lines.append(f"| Scene cuts | {s['cuts']:.0f} |")
+            if s["cut_stats"]:
+                lines.append("| Cuts at (s: unmatched / tone) | " +
+                             ", ".join(f"{t:.0f}: {u:.2f} / {h:.2f}" for t, u, h in s["cut_stats"]) + " |")
+            if s["near_misses"]:
+                lines.append(f"| Non-cuts with tone change ≥ {NEAR_MISS_TONE} | " +
+                             ", ".join(f"{t:.0f}: {u:.2f} / {h:.2f}" for t, u, h in s["near_misses"]) + " |")
         for gate, verdict in gates(s, baselines.get(s["clip"])).items():
             lines.append(f"| Gate {gate} | {verdict} |")
         lines.append("")

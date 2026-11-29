@@ -105,6 +105,11 @@ internal class FrameTelemetry(
     private var benchStartNs = 0L
     private var probe: StageProbeSchedule? = null
     private val windowInBetweens = LongArray(InBetweenReason.entries.size)
+    // This second's last scene cut, and its pair with the largest tone change that was not a cut, for calibration.
+    private var windowCutUnmatched = NO_STAT
+    private var windowCutTone = NO_STAT
+    private var windowTopUnmatched = NO_STAT
+    private var windowTopTone = NO_STAT
     private val windowStageNs = LongArray(PipelineStage.entries.size) { NO_SAMPLE }
     private val stageSamples = Array(PipelineStage.entries.size) { GpuSamples() }
 
@@ -189,6 +194,10 @@ internal class FrameTelemetry(
                 windowStatsPollMaxNs = 0L
                 windowInBetweens.fill(0L)
                 windowStageNs.fill(NO_SAMPLE)
+                windowCutUnmatched = NO_STAT
+                windowCutTone = NO_STAT
+                windowTopUnmatched = NO_STAT
+                windowTopTone = NO_STAT
             }
         }
     }
@@ -289,6 +298,21 @@ internal class FrameTelemetry(
             totalSceneCuts++
             lastCutLowConfidence = lowConfidence
             lastCutHistogram = histogramDistance
+            windowCutUnmatched = lowConfidence
+            windowCutTone = histogramDistance
+        }
+    }
+
+    /**
+     * Records a searched pair that was not a cut. The benchmark log keeps, per second, the one with the largest tone
+     * change, so near-misses show next to the cuts. Called on the GL thread, once per pair.
+     */
+    fun onPairStats(lowConfidence: Float, histogramDistance: Float) {
+        synchronized(lock) {
+            if (histogramDistance > windowTopTone) {
+                windowTopUnmatched = lowConfidence
+                windowTopTone = histogramDistance
+            }
         }
     }
 
@@ -337,6 +361,7 @@ internal class FrameTelemetry(
 
     /** One benchmark row for the second that ends at [nowNs], from the window counters before they reset. */
     private fun benchRow(nowNs: Long, stats: PlaybackStats, vitals: Vitals, probing: Boolean): String {
+        fun stat(value: Float): String = if (value == NO_STAT) "" else "%.2f".format(java.util.Locale.ROOT, value)
         fun ms(ns: Long): String = if (ns == NO_SAMPLE) "" else "%.3f".format(java.util.Locale.ROOT, ns / NANOS_PER_MILLI)
         return listOf(
             "%.1f".format(java.util.Locale.ROOT, (nowNs - benchStartNs) / NANOS_PER_SECOND),
@@ -366,6 +391,10 @@ internal class FrameTelemetry(
             windowInBetweens[InBetweenReason.LowConfidence.ordinal].toString(),
             windowInBetweens[InBetweenReason.Held.ordinal].toString(),
             totalSceneCuts.toString(),
+            stat(windowCutUnmatched),
+            stat(windowCutTone),
+            stat(windowTopUnmatched),
+            stat(windowTopTone),
         ).joinToString(",")
     }
 
@@ -470,6 +499,7 @@ internal class FrameTelemetry(
         const val MIN_FRAME_GAP_US = 5_000L
         const val MAX_FRAME_GAP_US = 200_000L
         const val NO_SAMPLE = -1L
+        const val NO_STAT = -1f
         const val NANOS_PER_MILLI = 1_000_000.0
         const val MICROS_PER_MILLI = 1_000L
     }

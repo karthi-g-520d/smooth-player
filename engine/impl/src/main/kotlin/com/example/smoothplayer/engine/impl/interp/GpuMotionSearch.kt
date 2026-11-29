@@ -314,6 +314,8 @@ internal class GpuMotionSearch private constructor(
                 #define CUT_HISTOGRAM_DISTANCE ${cut.cutHistogramDistance}
                 #define CUT_LOW_CONFIDENCE ${cut.cutLowConfidence}
                 #define CUT_HISTOGRAM_ALONE ${cut.cutHistogramAlone}
+                #define CUT_NONE_MATCHED ${cut.cutNoneMatched}
+                #define CUT_NONE_MATCHED_HISTOGRAM ${cut.cutNoneMatchedHistogram}
                 #define LOC_PLANE_SIZE $LOC_PLANE_SIZE
                 #define LOC_GRID $LOC_GRID
             """.trimIndent()

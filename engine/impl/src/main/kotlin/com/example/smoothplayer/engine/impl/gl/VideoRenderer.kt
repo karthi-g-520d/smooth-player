@@ -727,6 +727,7 @@ internal class VideoRenderer(
                 telemetry.onSceneCut(stats.lowConfidenceFraction, stats.histogramDistance)
             } else {
                 governor.onPair(stats)
+                telemetry.onPairStats(stats.lowConfidenceFraction, stats.histogramDistance)
             }
         }
     }
