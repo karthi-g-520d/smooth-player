@@ -174,7 +174,9 @@ private val IDENTITY_4 = floatArrayOf(
  * On every vsync the window is drawn from the ring: the newest frame in [InterpolationMode.Duplicate], or the two
  * frames around the screen's content time in [InterpolationMode.Blend] and [InterpolationMode.MotionCompensated]. The
  * last warps the two frames along the pair's motion where it is trusted, and otherwise blends or holds (see
- * [decideWarp] and warp.frag).
+ * [decideWarp] and warp.frag). Before a warped draw, each luma pixel picks its vector from the blocks around it, so
+ * an object's edge moves with the object instead of a mix of its motion and the background's (see
+ * [prepareWarpVectors]).
  *
  * Every GL call runs on the FI-GL thread. The public methods only post work to it, except
  * [awaitFrameSurface], which the decoder thread calls and which blocks that thread only.
@@ -246,6 +248,10 @@ internal class VideoRenderer(
     // A benchmark run's stage probe: the next search and the next warped draw are timed after a timed copy.
     private var probeMotion = false
     private var probeWarp = false
+    // The pair and phase whose per-pixel vectors this refresh selected, before the window pass (see
+    // prepareWarpVectors), and how long that took when the stage probe timed it.
+    private var selectedPair: BlendPick? = null
+    private var selectNs = 0L
     @Volatile private var pacer: VsyncPacer? = null
     private var paced = false
     private val texMatrix = FloatArray(TEXTURE_MATRIX_SIZE)
@@ -702,6 +708,9 @@ internal class VideoRenderer(
         val frames = ring ?: return
         if (seekPending) forgetPairs()
         eglCore.makeCurrent(target)
+        val view = debugView
+        // Compute first: a dispatch in the middle of the window pass would split it on a tiled GPU.
+        prepareWarpVectors(frames, pick, view)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
 
         val rotation = contentRotation
@@ -714,7 +723,6 @@ internal class VideoRenderer(
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
 
         val timers = gpuTimers
-        val view = debugView
         val drawStartNs = System.nanoTime()
         if (!EMPTY_PRESENT_ENABLED) trace(TraceNames.GL_DRAW) {
             val draw = { drawPicture(frames, pick, rotation, view) }
@@ -792,7 +800,7 @@ internal class VideoRenderer(
                 probeWarp = false
                 val startNs = if (timed) startTiming() else 0L
                 drawWarp(frames, pick.a, pick.b, pick.t, rotation, weight = 1f, view = WARP_VIEW_PICTURE)
-                if (timed) telemetry.onStage(PipelineStage.Warp, finishTiming(startNs))
+                if (timed) telemetry.onStage(PipelineStage.Warp, finishTiming(startNs) + selectNs)
             }
             // Still through the warp, at weight 0, so a scene cut holds its frame instead of blending two shots.
             decision == DRAW_LOW_CONFIDENCE && inBetween ->
@@ -886,14 +894,66 @@ internal class VideoRenderer(
      */
     @GlThread
     private fun drawConfidenceView(frames: FrameRing, pick: BlendPick, rotation: Int) {
-        val slotFields = checkNotNull(fields)
+        val pair = confidencePair(frames, pick)
+        // A scene cut shows all red too: warp.frag reads the GPU's verdict.
+        val trusted = holdsPair(frames, pair)
+        drawWarp(frames, pair.a, pair.b, pair.t, rotation, weight = if (trusted) 1f else 0f, view = WARP_VIEW_CONFIDENCE)
+    }
+
+    /** The pair the confidence view shows for [pick]: see [drawConfidenceView]. */
+    private fun confidencePair(frames: FrameRing, pick: BlendPick): BlendPick {
         val paired = pick.a != pick.b
         val b = pick.b
-        val a = if (paired) pick.a else frames.previous(b)
-        val t = if (paired) pick.t else HALF_PHASE
-        // A scene cut shows all red too: warp.frag reads the GPU's verdict.
-        val trusted = slotFields.holds(b, frames.pts(a), frames.pts(b))
-        drawWarp(frames, a, b, t, rotation, weight = if (trusted) 1f else 0f, view = WARP_VIEW_CONFIDENCE)
+        return if (paired) BlendPick(pick.a, b, pick.t) else BlendPick(frames.previous(b), b, HALF_PHASE)
+    }
+
+    /** True when the field of [pair]'s newer slot is the motion between its two frames. */
+    @GlThread
+    private fun holdsPair(frames: FrameRing, pair: BlendPick): Boolean =
+        fields?.holds(pair.b, frames.pts(pair.a), frames.pts(pair.b)) == true
+
+    /**
+     * The pair and phase this refresh will warp at full weight, or null when it draws no warp or one at weight 0 (a
+     * weight-0 warp shows the plain blend, so its vectors do not matter). It follows [drawPicture]'s choices.
+     */
+    @GlThread
+    private fun warpPairFor(frames: FrameRing, pick: BlendPick, view: DebugView): BlendPick? {
+        when (view) {
+            DebugView.MotionVectors, DebugView.MatchError ->
+                if (motionSearch != null && fieldSlotForView(frames, pick) != NO_SLOT) return null
+            DebugView.WarpConfidence -> if (fields != null) {
+                return confidencePair(frames, pick).takeIf { holdsPair(frames, it) }
+            }
+            DebugView.Off -> Unit
+        }
+        val inBetween = pick.a != pick.b && pick.t > 0f
+        if (mode != InterpolationMode.MotionCompensated || !inBetween) return null
+        return pick.takeIf { decideWarp(frames, pick) == DRAW_WARP }
+    }
+
+    /**
+     * Picks this refresh's per-pixel vectors from the block field, when it warps (see [GpuMotionSearch.selectVectors]).
+     * Runs before the window pass. When the stage probe is armed, it is timed with the warp.
+     */
+    @GlThread
+    private fun prepareWarpVectors(frames: FrameRing, pick: BlendPick, view: DebugView) {
+        selectedPair = null
+        selectNs = 0L
+        val search = motionSearch ?: return
+        val slotFields = fields ?: return
+        val pair = warpPairFor(frames, pick, view) ?: return
+        val timed = probeWarp && view == DebugView.Off
+        val startNs = if (timed) startTiming() else 0L
+        search.selectVectors(
+            prevLuma = frames.lumaFineTexture(pair.a),
+            nextLuma = frames.lumaFineTexture(pair.b),
+            fieldTexture = slotFields.texture(pair.b),
+            width = frames.fineWidth,
+            height = frames.fineHeight,
+            t = pair.t,
+        )
+        if (timed) selectNs = finishTiming(startNs)
+        selectedPair = pair
     }
 
     /**
@@ -904,22 +964,28 @@ internal class VideoRenderer(
     private fun drawWarp(frames: FrameRing, a: Int, b: Int, t: Float, rotation: Int, weight: Float, view: Int) {
         val slotFields = checkNotNull(fields)
         val divisor = frames.motionLumaDivisor.toFloat()
-        val blockSource = divisor * GpuMotionSearch.BLOCK_SIDE
+        // The per-pixel vectors when this refresh selected them for this pair, otherwise the block field (a weight-0
+        // warp, which shows the blend).
+        val vectors = motionSearch?.vectorTexture?.takeIf { selectedPair == BlendPick(a, b, t) }
+        val fieldTexture = vectors ?: slotFields.texture(b)
+        val texelSource = if (vectors != null) divisor else divisor * GpuMotionSearch.BLOCK_SIDE
+        val fieldColumns = if (vectors != null) frames.fineWidth else slotFields.columns
+        val fieldRows = if (vectors != null) frames.fineHeight else slotFields.rows
         GLES30.glUseProgram(warpProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, frames.frameTexture(a))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, frames.frameTexture(b))
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + FIELD_TEXTURE_UNIT)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slotFields.texture(b))
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fieldTexture)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + VERDICT_TEXTURE_UNIT)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, slotFields.verdictTexture(b))
         GLES30.glUniform1f(UNIFORM_WARP_T, t)
         GLES30.glUniform2f(UNIFORM_LUMA_TO_UV, divisor / frames.width, divisor / frames.height)
         GLES30.glUniform2f(
             UNIFORM_FIELD_SCALE,
-            frames.width / (blockSource * slotFields.columns),
-            frames.height / (blockSource * slotFields.rows),
+            frames.width / (texelSource * fieldColumns),
+            frames.height / (texelSource * fieldRows),
         )
         GLES30.glUniform1f(UNIFORM_WARP_WEIGHT, weight)
         GLES30.glUniform1i(UNIFORM_WARP_DEBUG_VIEW, view)
