@@ -21,6 +21,7 @@ STUTTER_SECOND = 90.0        # a second under this cadence counts as a stutter
 BATTERY_RATIO_BAR = 1.5      # Gate 4: at most 1.5x the drain of baseline playback
 SEVERE_THERMAL = 3           # PowerManager.THERMAL_STATUS_SEVERE
 MIN_BATTERY_FIT_S = 600      # under 10 minutes, a 1% battery step is too coarse to fit
+LOOP_SEAM_MS = 10_000          # a drift this large is the loop seek, not sync
 THERMAL_NAMES = ["none", "light", "moderate", "severe", "critical", "emergency", "shutdown"]
 
 
@@ -162,7 +163,7 @@ def summarize(run):
         "clip": run.meta.get("clip", ""), "size": run.meta.get("size", ""), "label": run.meta.get("label", ""),
         "device": run.meta.get("device", ""), "mode": run.mode, "file": run.path, "duration_s": duration,
         "cadence": cadence, "worst_second": min(per_second) if per_second else None, "stutter_seconds": len(stutters),
-        "stutter_events": len(events), "stutter_period_s": period, "periodic_stutter": periodic, "drops": drops, "drift_ms": [num(r, "av_drift_ms") for r in rows if r["av_drift_ms"]],
+        "stutter_events": len(events), "stutter_period_s": period, "periodic_stutter": periodic, "drops": drops, "drift_ms": [num(r, "av_drift_ms") for r in rows if r["av_drift_ms"] and abs(num(r, "av_drift_ms")) < LOOP_SEAM_MS],
         "stages": {k: (pct(v, 0.5), pct(v, 0.95), pct(v, 0.99), len(v)) for k, v in stages.items()},
         "total_p50": pct(totals, 0.5), "total_p95": total_p95, "total_p99": pct(totals, 0.99), "window_p95": window_p95,
         "headroom_max": max(headroom) if headroom else None, "status_max": max(status) if status else None,
