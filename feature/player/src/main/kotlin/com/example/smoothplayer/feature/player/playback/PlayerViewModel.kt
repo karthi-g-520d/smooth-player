@@ -65,6 +65,7 @@ public class PlayerViewModel(
             PlayerEvent.DebugViewCycled -> engine.setDebugView(_uiState.value.debugView)
             PlayerEvent.RefreshToggled -> engine.setRefreshTarget(_uiState.value.refresh)
             PlayerEvent.FullscreenToggled -> Unit
+            PlayerEvent.VideoTapped -> Unit
             is PlayerEvent.EngineStateChanged -> if (event.state == EngineState.Ended) loopIfBenchmarking()
             is PlayerEvent.PositionChanged -> Unit
             is PlayerEvent.StatsReceived -> Unit

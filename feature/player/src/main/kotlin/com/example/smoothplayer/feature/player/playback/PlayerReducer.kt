@@ -22,7 +22,9 @@ internal object PlayerReducer {
         PlayerEvent.InterpolationToggled -> state.copy(interpolation = state.interpolation.other())
         PlayerEvent.DebugViewCycled -> state.copy(debugView = state.debugView.next())
         PlayerEvent.RefreshToggled -> state.copy(refresh = state.refresh.other())
-        PlayerEvent.FullscreenToggled -> state.copy(fullscreen = !state.fullscreen)
+        // Full screen starts with the transport hidden, so the picture gets the whole screen.
+        PlayerEvent.FullscreenToggled -> state.copy(fullscreen = !state.fullscreen, fullscreenControls = false)
+        PlayerEvent.VideoTapped -> if (state.fullscreen) state.copy(fullscreenControls = !state.fullscreenControls) else state
     }
 
     /** Duplicate, then blend, then motion-compensated, then back to duplicate. */

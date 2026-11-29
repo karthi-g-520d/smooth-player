@@ -25,6 +25,8 @@ public data class PlayerUiState(
     /** The refresh rate asked of the display. 60 Hz by default, the rate the Phase 1 gates are judged at. */
     val refresh: RefreshTarget = RefreshTarget.Hz60,
     val fullscreen: Boolean = false,
+    /** In full screen, whether the transport (seek bar and buttons) is showing. A tap on the picture toggles it. */
+    val fullscreenControls: Boolean = false,
 ) {
     public enum class Phase { Idle, Preparing, Ready, Playing, Paused, Ended, Failed }
 }
@@ -57,6 +59,9 @@ public sealed interface PlayerEvent {
 
     /** Enters or leaves full screen. The picture fills the window, and the host hides everything else. */
     public data object FullscreenToggled : PlayerEvent
+
+    /** The user tapped the picture. In full screen this shows or hides the transport. */
+    public data object VideoTapped : PlayerEvent
 }
 
 public sealed interface PlayerEffect {

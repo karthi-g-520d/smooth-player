@@ -33,12 +33,14 @@ private const val VIDEO_MIME_FILTER = "video/*"
 private const val MICROS_PER_MILLI = 1_000L
 private const val NANOS_PER_MILLI = 1_000_000.0
 private const val PERCENT = 100f
+private const val HALF_TURN_DEGREES = 180
 
 /**
  * Thin view: launches the file picker, forwards clicks and surface events, and renders [PlayerUiState].
  *
- * [onFullscreenChanged] lets the host screen hide its own panes and system bars. The player cannot do that from
- * inside its own view, because the host owns the layout around it.
+ * [onFullscreenChanged] lets the host screen hide its own panes and system bars, and turn the screen to match the
+ * picture: its second argument is true when the video is wider than tall. The player cannot do that from inside its
+ * own view, because the host owns the window and the layout around it.
  *
  * See the ValidFragment note on [com.example.smoothplayer.feature.player.capability.CapabilityFragment]:
  * the same custom FragmentFactory covers this fragment too.
@@ -46,7 +48,7 @@ private const val PERCENT = 100f
 @Suppress("ValidFragment")
 public class PlayerFragment(
     private val viewModelFactory: ViewModelProvider.Factory,
-    private val onFullscreenChanged: (Boolean) -> Unit,
+    private val onFullscreenChanged: (fullscreen: Boolean, landscape: Boolean) -> Unit,
 ) : Fragment(R.layout.fragment_player) {
 
     // HEADER
@@ -72,6 +74,7 @@ public class PlayerFragment(
     // The full-screen layout last applied to the views. Render runs on every position tick, so the layout is only
     // changed when this value changes. Null means the views have not been laid out for either state yet.
     private var appliedFullscreen: Boolean? = null
+    private var appliedTransport: Boolean? = null
 
     // Surface events go to the view model's render target, not to a new one. See PlayerViewModel.
     private val surfaceCallback = object : SurfaceHolder.Callback {
@@ -143,7 +146,8 @@ public class PlayerFragment(
                 DebugView.WarpConfidence -> R.string.player_view_warp_confidence
             },
         )
-        renderFullscreen(state.fullscreen)
+        renderFullscreen(state.fullscreen, state.videoInfo.isLandscape())
+        renderTransport(!state.fullscreen || state.fullscreenControls)
     }
 
     private fun renderStats(state: PlayerUiState) = with(binding) {
@@ -155,13 +159,13 @@ public class PlayerFragment(
     }
 
     /**
-     * Full screen keeps the picture and the transport (seek, play, mode, view) and hides the file button, the info line
-     * and the stats row. The picture then takes the height that is left.
+     * Full screen gives the picture the whole screen: the file button, the info line and the stats row go, and the
+     * transport (see [renderTransport]) waits for a tap. The host turns the screen to match the video.
      */
-    private fun renderFullscreen(fullscreen: Boolean) {
+    private fun renderFullscreen(fullscreen: Boolean, landscape: Boolean) {
         if (fullscreen == appliedFullscreen) return
         appliedFullscreen = fullscreen
-        onFullscreenChanged(fullscreen)
+        onFullscreenChanged(fullscreen, landscape)
         exitFullscreenOnBack.isEnabled = fullscreen
         with(binding) {
             val spacing = resources.getDimensionPixelSize(R.dimen.dimen_player_spacing)
@@ -189,6 +193,20 @@ public class PlayerFragment(
                 if (fullscreen) R.string.player_fullscreen_exit else R.string.player_fullscreen_enter,
             )
         }
+    }
+
+    /** The seek bar, the playback buttons and the full-screen button. Hidden in full screen until the picture is tapped. */
+    private fun renderTransport(shown: Boolean) = with(binding) {
+        if (shown == appliedTransport) return@with
+        appliedTransport = shown
+        listOf(seekBar, playPauseButton, modeButton, refreshButton, viewButton, fullscreenButton).forEach { it.setShown(shown) }
+    }
+
+    /** True when the video, after its rotation, is wider than tall, or when it is not known yet. */
+    private fun VideoInfo?.isLandscape(): Boolean {
+        val info = this ?: return true
+        val quarterTurn = Math.floorMod(info.rotationDegrees, HALF_TURN_DEGREES) != 0
+        return if (quarterTurn) info.height >= info.width else info.width >= info.height
     }
 
     private fun View.setShown(shown: Boolean) {
@@ -301,6 +319,7 @@ public class PlayerFragment(
         refreshButton.setOnClickListener { viewModel.onEvent(PlayerEvent.RefreshToggled) }
         viewButton.setOnClickListener { viewModel.onEvent(PlayerEvent.DebugViewCycled) }
         fullscreenButton.setOnClickListener { viewModel.onEvent(PlayerEvent.FullscreenToggled) }
+        videoSurface.setOnClickListener { viewModel.onEvent(PlayerEvent.VideoTapped) }
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = Unit
 
@@ -326,6 +345,7 @@ public class PlayerFragment(
         _binding?.videoSurface?.holder?.removeCallback(surfaceCallback)
         _binding = null
         appliedFullscreen = null
+        appliedTransport = null
         super.onDestroyView()
     }
 

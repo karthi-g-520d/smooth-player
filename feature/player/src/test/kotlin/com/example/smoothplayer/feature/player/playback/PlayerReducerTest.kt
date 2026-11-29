@@ -113,6 +113,23 @@ class PlayerReducerTest {
     }
 
     @Test
+    fun `full screen starts with the transport hidden and a tap on the picture toggles it`() {
+        val full = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.FullscreenToggled)
+        assertEquals(false, full.fullscreenControls)
+        val shown = PlayerReducer.reduce(full, PlayerEvent.VideoTapped)
+        assertEquals(true, shown.fullscreenControls)
+        assertEquals(false, PlayerReducer.reduce(shown, PlayerEvent.VideoTapped).fullscreenControls)
+        val left = PlayerReducer.reduce(shown, PlayerEvent.FullscreenToggled)
+        assertEquals(false, left.fullscreen)
+        assertEquals(false, left.fullscreenControls)
+    }
+
+    @Test
+    fun `a tap on the picture outside full screen changes nothing`() {
+        assertEquals(PlayerUiState(), PlayerReducer.reduce(PlayerUiState(), PlayerEvent.VideoTapped))
+    }
+
+    @Test
     fun `the refresh button switches between 60 and 120 Hz`() {
         assertEquals(RefreshTarget.Hz60, PlayerUiState().refresh)
         val fast = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.RefreshToggled)
