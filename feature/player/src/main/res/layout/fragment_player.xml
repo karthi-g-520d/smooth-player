@@ -51,6 +51,84 @@
                 android:layout_gravity="bottom|end"
                 android:layout_margin="@dimen/dimen_player_spacing"
                 android:text="@string/player_fullscreen_enter" />
+
+            <!-- Full screen only: a compact row over the picture, so modes can be switched while watching. A tap on the
+                 picture shows or hides it. -->
+            <LinearLayout
+                android:id="@+id/overlayControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_margin="@dimen/dimen_player_spacing"
+                android:background="@color/player_overlay_scrim"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/overlayPlayButton"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="@dimen/dimen_player_spacing"
+                    android:textAllCaps="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:text="@string/player_play" />
+
+                <Button
+                    android:id="@+id/overlayModeButton"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="@dimen/dimen_player_spacing"
+                    android:textAllCaps="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:text="@string/player_overlay_mode_duplicate" />
+
+                <Button
+                    android:id="@+id/overlayRefreshButton"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="@dimen/dimen_player_spacing"
+                    android:textAllCaps="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:text="@string/player_overlay_refresh_60" />
+
+                <Button
+                    android:id="@+id/overlayStatsButton"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="@dimen/dimen_player_spacing"
+                    android:textAllCaps="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:text="@string/player_overlay_stats" />
+
+                <Button
+                    android:id="@+id/overlayExitButton"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="@dimen/dimen_player_spacing"
+                    android:textAllCaps="false"
+                    android:textColor="@android:color/white"
+                    android:textSize="13sp"
+                    android:text="@string/player_overlay_exit" />
+            </LinearLayout>
         </FrameLayout>
 
         <SeekBar

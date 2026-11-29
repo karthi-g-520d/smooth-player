@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Behind the full-screen overlay buttons: dark enough to read white text over any picture. -->
+    <color name="player_overlay_scrim">#99000000</color>
+</resources>

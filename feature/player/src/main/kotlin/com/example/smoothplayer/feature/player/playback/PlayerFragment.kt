@@ -147,7 +147,8 @@ public class PlayerFragment(
             },
         )
         renderFullscreen(state.fullscreen, state.videoInfo.isLandscape())
-        renderTransport(!state.fullscreen || state.fullscreenControls)
+        renderTransport(!state.fullscreen)
+        renderOverlayControls(state)
     }
 
     private fun renderStats(state: PlayerUiState) = with(binding) {
@@ -159,8 +160,8 @@ public class PlayerFragment(
     }
 
     /**
-     * Full screen gives the picture the whole screen: the file button, the info line and the stats row go, and the
-     * transport (see [renderTransport]) waits for a tap. The host turns the screen to match the video.
+     * Full screen gives the picture the whole screen: the file button, the info line, the stats row and the transport
+     * (see [renderTransport]) go, and a tap on the picture brings up the compact overlay row instead. The host turns the screen to match the video.
      */
     private fun renderFullscreen(fullscreen: Boolean, landscape: Boolean) {
         if (fullscreen == appliedFullscreen) return
@@ -195,7 +196,28 @@ public class PlayerFragment(
         }
     }
 
-    /** The seek bar, the playback buttons and the full-screen button. Hidden in full screen until the picture is tapped. */
+    /** The compact row over the picture in full screen: shown after a tap, with short labels for the same actions. */
+    private fun renderOverlayControls(state: PlayerUiState) = with(binding) {
+        overlayControls.setShown(state.fullscreen && state.fullscreenControls)
+        overlayPlayButton.setText(
+            if (state.phase == PlayerUiState.Phase.Playing) R.string.player_pause else R.string.player_play,
+        )
+        overlayModeButton.setText(
+            when (state.interpolation) {
+                InterpolationMode.Duplicate -> R.string.player_overlay_mode_duplicate
+                InterpolationMode.Blend -> R.string.player_overlay_mode_blend
+                InterpolationMode.MotionCompensated -> R.string.player_overlay_mode_motion
+            },
+        )
+        overlayRefreshButton.setText(
+            when (state.refresh) {
+                RefreshTarget.Hz60 -> R.string.player_overlay_refresh_60
+                RefreshTarget.Hz120 -> R.string.player_overlay_refresh_120
+            },
+        )
+    }
+
+    /** The seek bar, the playback buttons and the full-screen button. Hidden in full screen, where the overlay row takes over. */
     private fun renderTransport(shown: Boolean) = with(binding) {
         if (shown == appliedTransport) return@with
         appliedTransport = shown
@@ -320,6 +342,11 @@ public class PlayerFragment(
         viewButton.setOnClickListener { viewModel.onEvent(PlayerEvent.DebugViewCycled) }
         fullscreenButton.setOnClickListener { viewModel.onEvent(PlayerEvent.FullscreenToggled) }
         videoSurface.setOnClickListener { viewModel.onEvent(PlayerEvent.VideoTapped) }
+        overlayPlayButton.setOnClickListener { viewModel.onEvent(PlayerEvent.PlayPauseClicked) }
+        overlayModeButton.setOnClickListener { viewModel.onEvent(PlayerEvent.InterpolationToggled) }
+        overlayRefreshButton.setOnClickListener { viewModel.onEvent(PlayerEvent.RefreshToggled) }
+        overlayStatsButton.setOnClickListener { viewModel.onEvent(PlayerEvent.StatsToggled) }
+        overlayExitButton.setOnClickListener { viewModel.onEvent(PlayerEvent.FullscreenToggled) }
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = Unit
 
