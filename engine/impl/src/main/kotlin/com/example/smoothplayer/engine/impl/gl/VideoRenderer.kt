@@ -14,13 +14,13 @@ import com.example.smoothplayer.engine.api.model.DebugView
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.Nanos
-import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import com.example.smoothplayer.engine.api.model.WarpFallback
 import com.example.smoothplayer.engine.impl.clock.MasterClock
 import com.example.smoothplayer.engine.impl.interp.GpuMotionSearch
 import com.example.smoothplayer.engine.impl.interp.MotionFields
 import com.example.smoothplayer.engine.impl.interp.WarpGovernor
+import com.example.smoothplayer.engine.impl.pacer.DEFAULT_REFRESH_HZ
 import com.example.smoothplayer.engine.impl.pacer.VsyncPacer
 import com.example.smoothplayer.engine.impl.telemetry.FrameTelemetry
 import com.example.smoothplayer.engine.impl.telemetry.InBetweenReason
@@ -199,7 +199,7 @@ internal class VideoRenderer(
     @Volatile private var contentRotation = 0
     @Volatile private var mode = initialMode
     @Volatile private var debugView = DebugView.Off
-    private var refreshTarget = RefreshTarget.Hz60 // GL thread only
+    private var refreshHz = DEFAULT_REFRESH_HZ // GL thread only
     private var windowSurfaceHandle: Surface? = null // the attached window's Surface, for refresh-rate requests
 
     /** Runs on the GL thread after each arriving frame is in the ring. The decoder releases the next frame from it. */
@@ -297,10 +297,10 @@ internal class VideoRenderer(
         debugView = view
     }
 
-    /** Asks the display for [target]'s rate now, if a window is attached, and on every later attach. */
-    fun setRefreshTarget(target: RefreshTarget) {
+    /** Asks the display for [hz] now, if a window is attached, and on every later attach. */
+    fun setRefreshRate(hz: Float) {
         handler.post {
-            refreshTarget = target
+            refreshHz = hz
             windowSurfaceHandle?.let(::requestRefreshRate)
         }
     }
@@ -411,7 +411,7 @@ internal class VideoRenderer(
         // ALWAYS, not ONLY_IF_SEAMLESS: on the vivo the seamless-only request held 120 Hz in portrait but fell back to
         // 60 Hz after the turn to landscape full screen. A rate change may blank the screen for a moment.
         surface.setFrameRate(
-            refreshTarget.hz,
+            refreshHz,
             Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
             Surface.CHANGE_FRAME_RATE_ALWAYS,
         )

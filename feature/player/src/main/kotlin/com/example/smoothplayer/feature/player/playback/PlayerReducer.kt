@@ -34,9 +34,11 @@ internal object PlayerReducer {
         InterpolationMode.MotionCompensated -> InterpolationMode.Duplicate
     }
 
+    /** Auto, then 60 Hz, then 120 Hz, then back to auto. */
     private fun RefreshTarget.other(): RefreshTarget = when (this) {
+        RefreshTarget.Auto -> RefreshTarget.Hz60
         RefreshTarget.Hz60 -> RefreshTarget.Hz120
-        RefreshTarget.Hz120 -> RefreshTarget.Hz60
+        RefreshTarget.Hz120 -> RefreshTarget.Auto
     }
 
     /** Normal picture, then motion vectors, match error and warp confidence, then back to normal. */

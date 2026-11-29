@@ -134,6 +134,7 @@ public class PlayerFragment(
         )
         refreshButton.setText(
             when (state.refresh) {
+                RefreshTarget.Auto -> R.string.player_refresh_auto
                 RefreshTarget.Hz60 -> R.string.player_refresh_60
                 RefreshTarget.Hz120 -> R.string.player_refresh_120
             },
@@ -211,6 +212,7 @@ public class PlayerFragment(
         )
         overlayRefreshButton.setText(
             when (state.refresh) {
+                RefreshTarget.Auto -> R.string.player_overlay_refresh_auto
                 RefreshTarget.Hz60 -> R.string.player_overlay_refresh_60
                 RefreshTarget.Hz120 -> R.string.player_overlay_refresh_120
             },

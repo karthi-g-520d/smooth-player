@@ -130,11 +130,13 @@ class PlayerReducerTest {
     }
 
     @Test
-    fun `the refresh button switches between 60 and 120 Hz`() {
-        assertEquals(RefreshTarget.Hz60, PlayerUiState().refresh)
-        val fast = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.RefreshToggled)
+    fun `the refresh button steps from auto to 60 Hz to 120 Hz and back`() {
+        assertEquals(RefreshTarget.Auto, PlayerUiState().refresh)
+        val sixty = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.RefreshToggled)
+        assertEquals(RefreshTarget.Hz60, sixty.refresh)
+        val fast = PlayerReducer.reduce(sixty, PlayerEvent.RefreshToggled)
         assertEquals(RefreshTarget.Hz120, fast.refresh)
-        assertEquals(RefreshTarget.Hz60, PlayerReducer.reduce(fast, PlayerEvent.RefreshToggled).refresh)
+        assertEquals(RefreshTarget.Auto, PlayerReducer.reduce(fast, PlayerEvent.RefreshToggled).refresh)
     }
 
     @Test

@@ -22,8 +22,8 @@ public data class PlayerUiState(
     val benchRunning: Boolean = false,
     val interpolation: InterpolationMode = InterpolationMode.Duplicate,
     val debugView: DebugView = DebugView.Off,
-    /** The refresh rate asked of the display. 60 Hz by default, the rate the Phase 1 gates are judged at. */
-    val refresh: RefreshTarget = RefreshTarget.Hz60,
+    /** The refresh rate asked of the display. Auto by default: at most 60 made frames a second on top of the clip's. */
+    val refresh: RefreshTarget = RefreshTarget.Auto,
     val fullscreen: Boolean = false,
     /** In full screen, whether the transport (seek bar and buttons) is showing. A tap on the picture toggles it. */
     val fullscreenControls: Boolean = false,
@@ -51,7 +51,7 @@ public sealed interface PlayerEvent {
     /** The user switched between duplicating and blending frames. The view model forwards the new mode to the engine. */
     public data object InterpolationToggled : PlayerEvent
 
-    /** The user switched between asking for 60 Hz and 120 Hz. The view model forwards the new rate to the engine. */
+    /** The user stepped from auto to 60 Hz to 120 Hz. The view model forwards the new rate to the engine. */
     public data object RefreshToggled : PlayerEvent
 
     /** The user stepped to the next diagnostic view. The view model forwards the new view to the engine. */

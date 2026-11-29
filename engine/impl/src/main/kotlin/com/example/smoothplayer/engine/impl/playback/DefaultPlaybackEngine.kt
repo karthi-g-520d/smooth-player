@@ -1,12 +1,14 @@
 package com.example.smoothplayer.engine.impl.playback
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import com.example.smoothplayer.engine.api.PlaybackEngine
 import com.example.smoothplayer.engine.api.RenderTargetController
@@ -24,6 +26,7 @@ import com.example.smoothplayer.engine.impl.clock.WallClock
 import com.example.smoothplayer.engine.impl.decoder.AudioDecoder
 import com.example.smoothplayer.engine.impl.decoder.VideoDecoder
 import com.example.smoothplayer.engine.impl.gl.VideoRenderer
+import com.example.smoothplayer.engine.impl.pacer.autoRefreshHz
 import com.example.smoothplayer.engine.impl.telemetry.BenchLog
 import com.example.smoothplayer.engine.impl.telemetry.FrameTelemetry
 import java.io.File
@@ -66,7 +69,10 @@ public class DefaultPlaybackEngine(
     @Volatile private var source: OpenSource? = null
     @Volatile private var interpolation = InterpolationMode.Duplicate
     @Volatile private var debugView = DebugView.Off
-    @Volatile private var refreshTarget = RefreshTarget.Hz60
+    @Volatile private var refreshTarget = RefreshTarget.Auto
+
+    // The open clip's frame rate from its container, or 0 when it does not say. Used by the auto refresh rate.
+    @Volatile private var contentFps = 0f
     private var videoDecoder: VideoDecoder? = null
     private var audioDecoder: AudioDecoder? = null
     private var wallClock: WallClock? = null
@@ -79,6 +85,8 @@ public class DefaultPlaybackEngine(
         _state.value = withContext(ioDispatcher) {
             try {
                 source = openSource(uri)
+                contentFps = frameRateOf(checkNotNull(source).video.format)
+                renderer?.setRefreshRate(refreshHz())
                 EngineState.Ready(checkNotNull(source).info)
             } catch (e: Exception) {
                 EngineState.Failed(EngineError.SourceUnavailable(e.message ?: uri))
@@ -196,7 +204,7 @@ public class DefaultPlaybackEngine(
 
     override fun setRefreshTarget(target: RefreshTarget) {
         refreshTarget = target
-        renderer?.setRefreshTarget(target)
+        renderer?.setRefreshRate(refreshHz())
     }
 
     override fun release() {
@@ -221,9 +229,35 @@ public class DefaultPlaybackEngine(
     private fun ensureRenderer(): VideoRenderer =
         renderer ?: VideoRenderer(context.assets, telemetry, interpolation).also {
             it.setDebugView(debugView)
-            it.setRefreshTarget(refreshTarget)
+            it.setRefreshRate(refreshHz())
             renderer = it
         }
+
+    /** The rate to ask the display for: the fixed choice, or for auto the best fit for the clip and the panel. */
+    private fun refreshHz(): Float = when (refreshTarget) {
+        RefreshTarget.Auto -> autoRefreshHz(contentFps, displayRefreshRates())
+        RefreshTarget.Hz60, RefreshTarget.Hz120 -> refreshTarget.hz
+    }
+
+    /** The refresh rates the default display offers at its current resolution. Empty when the display is unknown. */
+    private fun displayRefreshRates(): List<Float> {
+        val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?: return emptyList()
+        val current = display.mode
+        return display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .map { it.refreshRate }
+    }
+
+    /** KEY_FRAME_RATE may be stored as an int or a float, depending on the extractor. 0 when absent. */
+    private fun frameRateOf(format: MediaFormat): Float {
+        if (!format.containsKey(MediaFormat.KEY_FRAME_RATE)) return 0f
+        return try {
+            format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat()
+        } catch (e: ClassCastException) {
+            format.getFloat(MediaFormat.KEY_FRAME_RATE)
+        }
+    }
 
     private fun startFromBeginning() {
         val opened = source ?: return
