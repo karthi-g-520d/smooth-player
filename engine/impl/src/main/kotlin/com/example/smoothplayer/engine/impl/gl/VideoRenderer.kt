@@ -408,10 +408,12 @@ internal class VideoRenderer(
     private fun requestRefreshRate(surface: Surface) {
         // The three-argument setFrameRate is API 31. The two-argument form from API 30 is not used here.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        // ALWAYS, not ONLY_IF_SEAMLESS: on the vivo the seamless-only request held 120 Hz in portrait but fell back to
+        // 60 Hz after the turn to landscape full screen. A rate change may blank the screen for a moment.
         surface.setFrameRate(
             refreshTarget.hz,
             Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-            Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+            Surface.CHANGE_FRAME_RATE_ALWAYS,
         )
     }
 
