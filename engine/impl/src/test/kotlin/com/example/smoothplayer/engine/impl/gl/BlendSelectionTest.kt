@@ -68,4 +68,19 @@ class BlendSelectionTest {
         val pick = requireNotNull(pickBlendPair(longArrayOf(0L, MAX_GAP_US), contentUs = MAX_GAP_US / 2, maxGapUs = MAX_GAP_US))
         assertEquals(BlendPick(a = 0, b = 1, t = 0.5f), pick)
     }
+
+    @Test
+    fun `a 60 fps pair on a 60 Hz screen shows the nearer real frame`() {
+        val pts = longArrayOf(0L, 16_667L, EMPTY_SLOT_PTS_US, EMPTY_SLOT_PTS_US)
+        assertEquals(BlendPick(0, 0, 0f), snapWhenNoRoom(BlendPick(0, 1, 0.3f), pts, vsyncPeriodUs = 16_667L))
+        assertEquals(BlendPick(1, 1, 0f), snapWhenNoRoom(BlendPick(0, 1, 0.7f), pts, vsyncPeriodUs = 16_667L))
+    }
+
+    @Test
+    fun `a 30 fps pair on a 60 Hz screen and a 60 fps pair on a 120 Hz screen still interpolate`() {
+        val thirty = longArrayOf(0L, 33_333L, EMPTY_SLOT_PTS_US, EMPTY_SLOT_PTS_US)
+        assertEquals(BlendPick(0, 1, 0.5f), snapWhenNoRoom(BlendPick(0, 1, 0.5f), thirty, vsyncPeriodUs = 16_667L))
+        val sixty = longArrayOf(0L, 16_667L, EMPTY_SLOT_PTS_US, EMPTY_SLOT_PTS_US)
+        assertEquals(BlendPick(0, 1, 0.5f), snapWhenNoRoom(BlendPick(0, 1, 0.5f), sixty, vsyncPeriodUs = 8_333L))
+    }
 }

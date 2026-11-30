@@ -84,6 +84,10 @@ internal class FrameTelemetry(
     private var windowDraws = 0L
     private var windowUnknownDraws = 0L
 
+    // Output: every vsync draw, and the ones that were a picture the app made (warped or blended), not a real frame.
+    private var windowOutputDraws = 0L
+    private var windowGenerated = 0L
+
     // Cadence: how many vsyncs each content frame stayed on screen, from the GL thread's draws.
     private var lastDrawnPtsUs: Long? = null
     private var drawRunLength = 0
@@ -131,6 +135,8 @@ internal class FrameTelemetry(
             windowExactRuns = 0L
             windowDraws = 0L
             windowUnknownDraws = 0L
+            windowOutputDraws = 0L
+            windowGenerated = 0L
             totalRuns = 0L
             totalExactRuns = 0L
             windowInBetween = 0L
@@ -191,6 +197,8 @@ internal class FrameTelemetry(
                 windowExactRuns = 0L
                 windowInBetween = 0L
                 windowWarped = 0L
+                windowOutputDraws = 0L
+                windowGenerated = 0L
                 windowStatsPollMaxNs = 0L
                 windowInBetweens.fill(0L)
                 windowStageNs.fill(NO_SAMPLE)
@@ -212,6 +220,7 @@ internal class FrameTelemetry(
             // Drift is video PTS minus the audio clock at the time the screen shows this frame. Null when unknown.
             if (masterIsAudio) lastDrift = displayClockUs?.let { Micros(ptsUs - it) }
             windowDraws++
+            windowOutputDraws++
             if (recentReleasedPts.none { it == ptsUs }) windowUnknownDraws++
             val previous = lastDrawnPtsUs
             if (previous != null && ptsUs == previous) {
@@ -236,6 +245,11 @@ internal class FrameTelemetry(
             lastDrawnPtsUs = ptsUs
             drawRunLength = 1
         }
+    }
+
+    /** Records a vsync draw that showed a picture the app made rather than a real frame. Called on the GL thread. */
+    fun onGeneratedDraw() {
+        synchronized(lock) { windowGenerated++ }
     }
 
     /** Records one in-between refresh of the motion-compensated mode and how it was drawn. Called on the GL thread. */
@@ -395,6 +409,9 @@ internal class FrameTelemetry(
             stat(windowCutTone),
             stat(windowTopUnmatched),
             stat(windowTopTone),
+            "%.0f".format(java.util.Locale.ROOT, stats.refreshHz),
+            "%.2f".format(java.util.Locale.ROOT, stats.generatedFps),
+            "%.2f".format(java.util.Locale.ROOT, stats.outputFps),
         ).joinToString(",")
     }
 
@@ -423,6 +440,8 @@ internal class FrameTelemetry(
         val stats = PlaybackStats(
             displayFps = (windowRendered / elapsedSeconds).toFloat(),
             contentFps = contentFps(windowRendered, windowFirstPtsUs, windowLastPtsUs),
+            generatedFps = (windowGenerated / elapsedSeconds).toFloat(),
+            outputFps = (windowOutputDraws / elapsedSeconds).toFloat(),
             renderedFrames = totalRendered,
             droppedFrames = totalDropped,
             avDrift = lastDrift,

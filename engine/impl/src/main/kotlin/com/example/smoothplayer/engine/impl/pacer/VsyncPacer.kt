@@ -37,6 +37,10 @@ internal class VsyncPacer(
     private var running = false
     private var lastVsyncNs = 0L
     private var periodNs = DEFAULT_PERIOD_NS
+    // The content time each refresh shows, locked to vsync (see ContentTimeLock), and the present time it is for.
+    private val lock = ContentTimeLock()
+    private var lockedPresentNs = 0L
+    private var lockedContentUs = 0L
 
     private val frameCallback = Choreographer.FrameCallback { vsyncNs -> onVsync(vsyncNs) }
 
@@ -69,6 +73,8 @@ internal class VsyncPacer(
         choreographer.removeFrameCallback(frameCallback)
         releaseTargetUs = null
         lastVsyncNs = 0L
+        lock.reset()
+        lockedPresentNs = 0L
     }
 
     /**
@@ -84,12 +90,19 @@ internal class VsyncPacer(
         if (!running) return
         measurePeriod(vsyncNs)
         val presentNs = vsyncNs + PIPELINE_DEPTH_VSYNCS * periodNs
-        // The frame the next vsync draws is shown at presentNs + one period. Releasing against that time keeps the
-        // video on the audio clock as the screen sees it, with no lead added.
-        val nextPresentNs = presentNs + periodNs
-        // Half a period of phase keeps every frame boundary halfway between two vsyncs. A boundary that sits right on a
-        // vsync flips to the next refresh on a small clock wobble, and the refreshes per frame change.
-        releaseTargetUs = Micros(contentUsAt(nextPresentNs) + periodNs / (2 * NS_PER_US))
+        val source = clock
+        if (source != null && source.isReady()) {
+            lockedContentUs = lock.next(presentNs, contentUsAt(presentNs))
+            lockedPresentNs = presentNs
+            // The frame the next vsync draws is shown one period later. Releasing against that time keeps the video
+            // on the audio clock as the screen sees it, with no lead added. Half a period more keeps the release
+            // clear of the boundary.
+            releaseTargetUs = Micros(lockedContentUs + (periodNs + periodNs / 2) / NS_PER_US)
+        } else {
+            lock.reset()
+            lockedPresentNs = 0L
+            releaseTargetUs = Micros(contentUsAt(presentNs + periodNs) + periodNs / (2 * NS_PER_US))
+        }
         onTick()
         drawVsync(presentNs, periodNs)
         choreographer.postFrameCallback(frameCallback)
@@ -107,12 +120,14 @@ internal class VsyncPacer(
     }
 
     /**
-     * The content time the screen shows at [presentNs], or null while the clock has no reference point yet.
-     * Telemetry compares video PTS against this, so drift is measured where the viewer sees it.
+     * The content time the screen shows at [presentNs], or null while the clock has no reference point yet. For this
+     * vsync's present time it is the vsync-locked time (see [ContentTimeLock]), so every refresh steps by exactly one
+     * period. Telemetry compares video PTS against this, so drift is measured where the viewer sees it.
      */
     fun displayContentUsOrNull(presentNs: Long): Long? {
         val source = clock ?: return null
         if (!source.isReady()) return null
+        if (presentNs == lockedPresentNs) return lockedContentUs
         return contentUsAt(presentNs)
     }
 
