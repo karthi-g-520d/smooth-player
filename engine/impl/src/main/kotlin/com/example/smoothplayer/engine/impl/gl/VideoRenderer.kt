@@ -207,12 +207,6 @@ internal class VideoRenderer(
     /** Runs on the GL thread after each arriving frame is in the ring. The decoder releases the next frame from it. */
     @Volatile var onFrameCopied: (() -> Unit)? = null
 
-    /**
-     * True while the mode draws between two frames. Read from the decoder thread, which releases frames one ahead when
-     * it is.
-     */
-    val usesFramePairs: Boolean get() = mode != InterpolationMode.Duplicate
-
     // Posted by onSeek, read on the GL thread before the next draw.
     @Volatile private var seekPending = false
 
@@ -377,18 +371,24 @@ internal class VideoRenderer(
     }
 
     /**
-     * The two frames to show at [contentUs]. In duplicate mode, or while the clock has no reference point, that is the
-     * newest frame. In blend mode it is the pair around the content time, falling back to the newest frame when no
-     * frame is at or before that time. When the video has a frame for about every refresh, the nearer real frame is
+     * The two frames to show at [contentUs]. While the clock has no reference point, that is the newest frame. Otherwise
+     * it is the pair around the content time, falling back to the newest frame when no frame is at or before that time,
+     * and in duplicate mode only the earlier frame of that pair. The decoder sends frames ahead of the screen in every
+     * mode, so the frame a refresh needs is already in the ring: at 120 Hz, showing the newest frame as it arrived left
+     * too little time and a late frame stuttered. When the video has a frame for about every refresh, the nearer real frame is
      * shown instead of an in-between (the diagnostic views still get the pair, since they show the pair's field).
      */
     @GlThread
     private fun chooseFrames(contentUs: Long?, vsyncPeriodUs: Long): BlendPick? {
         val frames = ring ?: return null
-        if (usesFramePairs && contentUs != null) {
+        if (contentUs != null) {
             val ptsUs = frames.ptsArray()
             pickBlendPair(ptsUs, contentUs, MAX_BLEND_GAP_US)?.let { pick ->
-                return if (debugView == DebugView.Off) snapWhenNoRoom(pick, ptsUs, vsyncPeriodUs) else pick
+                return when {
+                    mode == InterpolationMode.Duplicate -> BlendPick(pick.a, pick.a, 0f)
+                    debugView == DebugView.Off -> snapWhenNoRoom(pick, ptsUs, vsyncPeriodUs)
+                    else -> pick
+                }
             }
         }
         return latestPick()

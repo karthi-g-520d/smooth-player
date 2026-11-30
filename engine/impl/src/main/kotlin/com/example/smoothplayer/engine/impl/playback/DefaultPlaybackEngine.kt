@@ -284,7 +284,6 @@ public class DefaultPlaybackEngine(
             trackFormat = opened.video.format,
             clock = clock,
             releaseTargetUs = { videoRenderer.releaseTargetUs() ?: clock.nowUs() },
-            blendsAhead = { videoRenderer.usesFramePairs },
             telemetry = telemetry,
             outputSurfaceProvider = { videoRenderer.awaitFrameSurface() },
             onFrameShown = { _position.value = it },

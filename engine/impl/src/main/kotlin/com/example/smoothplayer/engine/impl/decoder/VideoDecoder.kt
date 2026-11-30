@@ -33,9 +33,9 @@ private const val MICROS_PER_MILLI = 1_000L
  * is shown at once, even while paused, so a seek always lands on a picture.
  *
  * Each frame sent to the surface is copied by the GL thread before the next one is sent, because a surface keeps
- * only its newest frame. [onFrameCopied] signals that the copy is done. While [blendsAhead] holds, frames are sent up
- * to two ahead of the clock (see [shouldPrefetchNext]), so the GL thread has both frames of a pair, and their motion,
- * before the screen needs them.
+ * only its newest frame. [onFrameCopied] signals that the copy is done. Frames are sent up to two ahead of the clock
+ * (see [shouldPrefetchNext]), so the GL thread has the frames a refresh needs, and their motion, before the screen
+ * does.
  *
  * A seek replaces the codec rather than flushing it. A flushed codec can still deliver callbacks that were
  * queued before the flush, and those name buffers the codec no longer owns. Callbacks are ignored unless
@@ -50,7 +50,6 @@ internal class VideoDecoder(
     private val trackFormat: MediaFormat,
     private val clock: MasterClock,
     private val releaseTargetUs: () -> Micros,
-    private val blendsAhead: () -> Boolean,
     private val telemetry: FrameTelemetry,
     private val outputSurfaceProvider: () -> Surface,
     private val onFrameShown: (Micros) -> Unit,
@@ -202,7 +201,7 @@ internal class VideoDecoder(
     /**
      * Releases held frames in order while [canDecode] holds. A frame before a pending seek target is dropped.
      * The first frame at or after the target is shown at once. Other frames wait for the clock, except that
-     * a blend may prefetch up to two frames ahead (see [shouldPrefetchNext]).
+     * frames are prefetched up to two ahead (see [shouldPrefetchNext]).
      */
     private fun releaseHeldOutputs() {
         handler.removeCallbacks(pollHeldOutputs)
@@ -220,7 +219,7 @@ internal class VideoDecoder(
                 else -> decideFrame(output.ptsUs, releaseClockUs, clock.isStalled())
             }
             val prefetch = decision is FrameDecision.Wait &&
-                shouldPrefetchNext(blendsAhead(), lastReleasedUs, previousReleasedUs, releaseClockUs)
+                shouldPrefetchNext(lastReleasedUs, previousReleasedUs, releaseClockUs)
             if (decision is FrameDecision.Wait && !prefetch) {
                 handler.postDelayed(pollHeldOutputs, maxOf(1L, decision.delayUs / MICROS_PER_MILLI))
                 return
@@ -244,7 +243,9 @@ internal class VideoDecoder(
                     releaseNs = System.nanoTime(),
                 )
             }
-            if (render && !prefetch) onFrameShown(output.ptsUs)
+            // A prefetched frame reaches the screen within two frames, close enough for the position readout. Every
+            // mode prefetches now, so skipping them would leave the position still.
+            if (render) onFrameShown(output.ptsUs)
             if (output.endOfStream) onEndOfStream()
         }
     }
