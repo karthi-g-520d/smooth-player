@@ -33,8 +33,9 @@ private const val MICROS_PER_MILLI = 1_000L
  * is shown at once, even while paused, so a seek always lands on a picture.
  *
  * Each frame sent to the surface is copied by the GL thread before the next one is sent, because a surface keeps
- * only its newest frame. [onFrameCopied] signals that the copy is done. While [blendsAhead] holds, the frame after
- * the last one released is sent as soon as that last frame is due, so the GL thread has both frames of a blend.
+ * only its newest frame. [onFrameCopied] signals that the copy is done. While [blendsAhead] holds, frames are sent up
+ * to two ahead of the clock (see [shouldPrefetchNext]), so the GL thread has both frames of a pair, and their motion,
+ * before the screen needs them.
  *
  * A seek replaces the codec rather than flushing it. A flushed codec can still deliver callbacks that were
  * queued before the flush, and those name buffers the codec no longer owns. Callbacks are ignored unless
@@ -65,8 +66,10 @@ internal class VideoDecoder(
     private var paused = false
     private var seekTargetUs: Micros? = null
 
-    // Frame sent to the surface most recently, cleared on seek. A prefetch is judged against it.
+    // The frames sent to the surface most recently and the one before it, cleared on seek. A prefetch is judged
+    // against them.
     private var lastReleasedUs: Micros? = null
+    private var previousReleasedUs: Micros? = null
 
     // True from a release to the surface until the GL thread has copied that frame. Only the decoder thread reads it.
     private var copyPending = false
@@ -147,6 +150,7 @@ internal class VideoDecoder(
         handler.post {
             seekTargetUs = target
             lastReleasedUs = null
+            previousReleasedUs = null
             copyPending = false
             handler.removeCallbacks(pollHeldOutputs)
             heldOutputs.clear()
@@ -198,7 +202,7 @@ internal class VideoDecoder(
     /**
      * Releases held frames in order while [canDecode] holds. A frame before a pending seek target is dropped.
      * The first frame at or after the target is shown at once. Other frames wait for the clock, except that
-     * a blend may prefetch the one after the last released frame (see [shouldPrefetchNext]).
+     * a blend may prefetch up to two frames ahead (see [shouldPrefetchNext]).
      */
     private fun releaseHeldOutputs() {
         handler.removeCallbacks(pollHeldOutputs)
@@ -216,7 +220,7 @@ internal class VideoDecoder(
                 else -> decideFrame(output.ptsUs, releaseClockUs, clock.isStalled())
             }
             val prefetch = decision is FrameDecision.Wait &&
-                shouldPrefetchNext(blendsAhead(), lastReleasedUs, releaseClockUs)
+                shouldPrefetchNext(blendsAhead(), lastReleasedUs, previousReleasedUs, releaseClockUs)
             if (decision is FrameDecision.Wait && !prefetch) {
                 handler.postDelayed(pollHeldOutputs, maxOf(1L, decision.delayUs / MICROS_PER_MILLI))
                 return
@@ -230,6 +234,7 @@ internal class VideoDecoder(
             trace(TraceNames.VIDEO_RELEASE) { mediaCodec.releaseOutputBuffer(output.index, render) }
             if (render) {
                 copyPending = true
+                previousReleasedUs = lastReleasedUs
                 lastReleasedUs = output.ptsUs
             }
             if (!output.isEmptyEnd && !discardForSeek) {
