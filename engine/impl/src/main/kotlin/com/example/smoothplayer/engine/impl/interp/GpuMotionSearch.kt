@@ -166,8 +166,8 @@ internal class GpuMotionSearch private constructor(
     /**
      * Picks one vector per luma pixel of a [width] by [height] plane for the in-between at phase [t] (0 = [prevLuma]'s
      * frame, 1 = [nextLuma]'s), from the pair's block [fieldTexture] as [run] wrote it. Each pixel takes the bilinear
-     * field or one of the nine whole-block vectors around it, whichever lines up a patch of the two frames best (see
-     * vector_select.comp). The result is in [vectorTexture] for later GL commands.
+     * field or one of the whole-block vectors up to two blocks away, whichever lines up a patch of the two frames best
+     * (see vector_select.comp). The result is in [vectorTexture] for later GL commands.
      */
     fun selectVectors(prevLuma: Int, nextLuma: Int, fieldTexture: Int, width: Int, height: Int, t: Float) {
         ensureSize(width, height)
@@ -326,14 +326,15 @@ internal class GpuMotionSearch private constructor(
         /** The shader constants. Kotlin is their only source, so the two sides cannot drift. */
         private fun defines(config: MotionSearchConfig): String {
             val coarseCandidates = (2 * config.coarseRange + 1) * (2 * config.coarseRange + 1)
-            val refineCandidates = (2 * config.refineRange + 1) * (2 * config.refineRange + 1)
+            val refineCandidates = REFINE_CENTRES * (2 * config.refineRange + 1) * (2 * config.refineRange + 1)
             val cut = WarpPolicyConfig()
             val candidateBits = UINT_BITS - Integer.numberOfLeadingZeros(maxOf(coarseCandidates, refineCandidates) - 1)
             // Each pass packs (cost, candidate index) into one uint, so its largest cost must fit above the index.
             val maxCoarseCost = config.coarseBlockSize * config.coarseBlockSize * MAX_LUMA +
                 config.coarseWeight * 2 * config.coarseRange
+            // A candidate around the block's own coarse vector can lie up to 2 * maxVector from the predictor per axis.
             val maxRefineCost = config.blockSize * config.blockSize * MAX_LUMA +
-                config.smoothnessWeight * 2 * config.refineRange
+                config.smoothnessWeight * 2 * 2 * config.maxVector
             require(maxOf(maxCoarseCost, maxRefineCost).toLong() shl candidateBits < (1L shl UINT_BITS)) {
                 "cost does not fit beside the index"
             }
@@ -341,6 +342,7 @@ internal class GpuMotionSearch private constructor(
                 #define BLOCK_SIZE ${config.blockSize}
                 #define COARSE_RANGE ${config.coarseRange}
                 #define REFINE_RANGE ${config.refineRange}
+                #define REFINE_CENTRES $REFINE_CENTRES
                 #define COARSE_WEIGHT ${config.coarseWeight}
                 #define SMOOTHNESS_WEIGHT ${config.smoothnessWeight}
                 #define CANDIDATE_BITS $candidateBits

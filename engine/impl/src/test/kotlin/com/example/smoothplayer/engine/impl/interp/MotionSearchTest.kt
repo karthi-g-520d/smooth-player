@@ -15,6 +15,10 @@ private const val PAN_DY = -2
 private const val BLOCK = 8
 
 private const val CELL = 4
+/** Blocks to leave out along each edge when the search reaches past two blocks. */
+private const val WIDE_MARGIN = 3
+/** Moves the object's texture away from the background's, so the two never match. */
+private const val OBJECT_TEXTURE_OFFSET = 1000
 
 private fun lattice(x: Int, y: Int): Int {
     val h = (x * 73_856_093L) xor (y * 19_349_663L) xor ((x * y) * 83_492_791L)
@@ -116,6 +120,54 @@ class MotionSearchTest {
                 assertEquals("dy at block ($bx, $by)", panDy, field.dy[index])
             }
         }
+    }
+
+    @Test
+    fun `a pan of 16 px, past the reach of 10 px before the coarse range was widened, is found`() {
+        val panDx = 16
+        val panDy = -5
+        val prev = plane { x, y -> texture(x, y) }
+        val next = plane { x, y -> texture(x - panDx, y - panDy) }
+
+        val field = estimateMotion(prev, next, MotionSearchConfig(blockSize = BLOCK))
+
+        // The window reaches 18 px, so blocks within three blocks of an edge can see past the plane.
+        for (by in WIDE_MARGIN until field.rows - WIDE_MARGIN) {
+            for (bx in WIDE_MARGIN until field.columns - WIDE_MARGIN) {
+                val index = by * field.columns + bx
+                assertEquals("dx at block ($bx, $by)", panDx, field.dx[index])
+                assertEquals("dy at block ($bx, $by)", panDy, field.dy[index])
+            }
+        }
+    }
+
+    @Test
+    fun `a fast object a few blocks wide keeps its own vector over a still background`() {
+        // A 24 px square, three blocks on a side, moves 12 px right over a still texture. Its edge blocks' coarse
+        // neighbourhoods are mostly background, so their median predictor is still; the search around each block's own
+        // coarse vector finds the object's motion anyway.
+        val objectDx = 12
+        val left = 44
+        val top = 40
+        val side = 24
+        fun frame(shift: Int) = plane { x, y ->
+            val inside = x - shift in left until left + side && y in top until top + side
+            if (inside) texture(x - shift + OBJECT_TEXTURE_OFFSET, y + OBJECT_TEXTURE_OFFSET) else texture(x, y)
+        }
+
+        val field = estimateMotion(frame(0), frame(objectDx), MotionSearchConfig(blockSize = BLOCK))
+
+        // In the next frame the square covers blocks 7..9 across and 5..7 down. The final 3x3 median gives its corner
+        // blocks to the background (four of nine neighbours), so the centre and the middle of each side are checked.
+        val plus = listOf(8 to 6, 7 to 6, 9 to 6, 8 to 5, 8 to 7)
+        for ((bx, by) in plus) {
+            val index = by * field.columns + bx
+            assertEquals("dx at block ($bx, $by)", objectDx, field.dx[index])
+            assertEquals("dy at block ($bx, $by)", 0, field.dy[index])
+        }
+        val farIndex = 1 * field.columns + 1
+        assertEquals("background dx", 0, field.dx[farIndex])
+        assertEquals("background dy", 0, field.dy[farIndex])
     }
 
     @Test
