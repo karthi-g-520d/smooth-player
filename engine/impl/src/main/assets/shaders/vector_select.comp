@@ -5,7 +5,11 @@
 // that half-way shift matches neither frame, which leaves a ghost beside the object. So each luma pixel q tries:
 //   - the bilinear field at q, which keeps smooth motion smooth;
 //   - the whole vectors of the block q is in and its eight neighbours: at an edge, one of them is the object's own
-//     motion and another the background's.
+//     motion and another the background's;
+//   - the whole vectors of the blocks two away whose motion carries their content to within 1.5 blocks of q at this
+//     phase. The field belongs to the next frame's grid, and a fast object is (1 - t) v behind it at phase t, so
+//     part of it can be more than a block from its own vectors. Blocks that move nothing towards q are skipped, so a
+//     still or slow picture pays nothing for them.
 // A candidate v scores the mean absolute luma difference between a small patch of the previous frame at q - t v and
 // the same patch of the next frame at q + (1 - t) v (PATCH_SIDE x PATCH_SIDE taps, PATCH_STEP luma pixels apart). One
 // pixel is not enough: on a flat background many wrong vectors match black against black, and only a patch reaches
@@ -34,6 +38,9 @@ const float PATCH_STEP = 2.0;
 const float PATCH_TAPS = float((2 * PATCH_RADIUS + 1) * (2 * PATCH_RADIUS + 1));
 const float BLOCK_CANDIDATE_BIAS = 0.01;
 const int NEIGHBOUR_RADIUS = 1;
+// Blocks up to this far away are tried too when their motion brings their content here (see main).
+const int REACH_RADIUS = 2;
+const float CARRY_TOLERANCE = 1.5;
 const float HALF_PIXEL = 0.5;
 
 /** Mean absolute luma difference of the patches the vector [vector] (luma pixels) pairs up around [uv]. */
@@ -62,9 +69,18 @@ void main() {
     float bestScore = bestDifference;
 
     ivec2 home = min(pixel / BLOCK_SIZE, grid - 1);
-    for (int y = -NEIGHBOUR_RADIUS; y <= NEIGHBOUR_RADIUS; y++) {
-        for (int x = -NEIGHBOUR_RADIUS; x <= NEIGHBOUR_RADIUS; x++) {
-            vec4 block = texelFetch(u_field, clamp(home + ivec2(x, y), ivec2(0), grid - 1), 0);
+    vec2 here = vec2(pixel) + HALF_PIXEL;
+    for (int y = -REACH_RADIUS; y <= REACH_RADIUS; y++) {
+        for (int x = -REACH_RADIUS; x <= REACH_RADIUS; x++) {
+            ivec2 source = clamp(home + ivec2(x, y), ivec2(0), grid - 1);
+            vec4 block = texelFetch(u_field, source, 0);
+            bool outer = max(abs(x), abs(y)) > NEIGHBOUR_RADIUS;
+            // A farther block counts only when its own motion carries its content to this pixel at this phase. Its
+            // content sits at its centre in the next frame and (1 - t) of its vector behind that here.
+            if (outer) {
+                vec2 carried = (vec2(source) + HALF_PIXEL) * float(BLOCK_SIZE) - (1.0 - u_t) * block.xy;
+                if (any(greaterThan(abs(carried - here), vec2(CARRY_TOLERANCE * float(BLOCK_SIZE))))) continue;
+            }
             float difference = patchDifference(uv, block.xy, texel);
             if (difference + BLOCK_CANDIDATE_BIAS < bestScore) {
                 best = block;

@@ -6,6 +6,8 @@ import kotlin.math.min
 
 private const val NEIGHBOURHOOD = 9
 private const val HALF_PIXEL = 0.5f
+/** The fine level searches around the neighbourhood predictor and around the block's own coarse vector. */
+internal const val REFINE_CENTRES = 2
 
 /** An 8-bit luma plane, row by row. Reads outside the plane clamp to the nearest edge pixel. */
 internal class LumaPlane(val width: Int, val height: Int, private val pixels: IntArray) {
@@ -36,15 +38,18 @@ internal class MotionField(val columns: Int, val rows: Int) {
 /**
  * The search runs coarse to fine. At 1/8 resolution, each block (half [blockSize] on a side) searches ±[coarseRange]
  * with [coarseWeight] SAD added per pixel of distance from zero, so flat or ambiguous blocks stay still. At 1/4
- * resolution, each block searches ±[refineRange] around a predictor: the median of the 3x3 coarse neighbourhood,
- * doubled. [smoothnessWeight] is the SAD added per pixel of distance from that predictor. It pushes the field towards
- * coherent motion instead of per-block noise.
+ * resolution, each block searches ±[refineRange] around a predictor, the median of the 3x3 coarse neighbourhood,
+ * doubled, and around its own coarse vector, doubled. [smoothnessWeight] is the SAD added per pixel of distance from
+ * the predictor. It pushes the field towards coherent motion instead of per-block noise.
+ *
+ * The reach is [maxVector], 18 motion-luma pixels: 108 source pixels a frame at 1080p and 72 at 720p. It was 10 (60
+ * and 40), and faster motion found no match, so its in-betweens fell back to a blend and still moved like 30 fps.
  *
  * No block depends on another block's result at the same level, so the GPU can run every block at once.
  */
 internal data class MotionSearchConfig(
     val blockSize: Int = 8,
-    val coarseRange: Int = 4,
+    val coarseRange: Int = 8,
     val refineRange: Int = 2,
     val coarseWeight: Int = 2,
     val smoothnessWeight: Int = 4,
@@ -109,19 +114,28 @@ internal fun estimateMotion(
             val index = by * columns + bx
             val predictorX = 2 * neighbourhoodMedian(coarse.dx, columns, rows, bx, by)
             val predictorY = 2 * neighbourhoodMedian(coarse.dy, columns, rows, bx, by)
+            val ownX = 2 * coarse.dx[index]
+            val ownY = 2 * coarse.dy[index]
             var bestCost = Long.MAX_VALUE
             var bestDx = 0
             var bestDy = 0
-            for (oy in -range..range) {
-                for (ox in -range..range) {
-                    val vx = predictorX + ox
-                    val vy = predictorY + oy
-                    val penalty = config.smoothnessWeight * (abs(ox) + abs(oy))
-                    val cost = blockSad(prev, next, bx, by, config.blockSize, vx, vy).toLong() + penalty
-                    if (cost < bestCost) {
-                        bestCost = cost
-                        bestDx = vx
-                        bestDy = vy
+            for (centre in 0 until REFINE_CENTRES) {
+                // The block's own coarse vector is searched too, unless it is the predictor already: a small or thin
+                // object moving fast fills too few coarse blocks to win the neighbourhood median.
+                if (centre == 1 && ownX == predictorX && ownY == predictorY) continue
+                val centreX = if (centre == 0) predictorX else ownX
+                val centreY = if (centre == 0) predictorY else ownY
+                for (oy in -range..range) {
+                    for (ox in -range..range) {
+                        val vx = centreX + ox
+                        val vy = centreY + oy
+                        val penalty = config.smoothnessWeight * (abs(vx - predictorX) + abs(vy - predictorY))
+                        val cost = blockSad(prev, next, bx, by, config.blockSize, vx, vy).toLong() + penalty
+                        if (cost < bestCost) {
+                            bestCost = cost
+                            bestDx = vx
+                            bestDy = vy
+                        }
                     }
                 }
             }

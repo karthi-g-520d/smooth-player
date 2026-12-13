@@ -62,10 +62,12 @@ class WarpPolicyTest {
 
     @Test
     fun `nothing matching with the same tones is not a cut, so fast motion beyond the search is not held`() {
-        // Measured: low-confidence 0.95, histogram distance 0.12. It falls to the per-pixel confidence instead.
+        // Measured: low-confidence 0.65, histogram distance 0.12. It falls to the per-pixel confidence instead. With
+        // the search reaching ±10 px this was 0.95; at ±18 px some blocks of this smooth texture find a chance match.
         val stats = statsOf(plane { x, y -> texture(x, y) }, plane { x, y -> texture(x + OTHER_SHOT, y + OTHER_SHOT) })
-        assertTrue("low confidence ${stats.lowConfidenceFraction}", stats.lowConfidenceFraction > 0.8f)
+        assertTrue("low confidence ${stats.lowConfidenceFraction}", stats.lowConfidenceFraction > 0.5f)
         assertFalse(isSceneCut(stats))
+        assertFalse(isSceneCut(PairStats(lowConfidenceFraction = 0.95f, histogramDistance = 0.12f)))
     }
 
     @Test
