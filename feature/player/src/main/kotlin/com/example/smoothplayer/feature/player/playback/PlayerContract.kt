@@ -6,6 +6,7 @@ import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 
 /** Everything the player screen renders. */
@@ -21,7 +22,11 @@ public data class PlayerUiState(
     val benchRunning: Boolean = false,
     val interpolation: InterpolationMode = InterpolationMode.Duplicate,
     val debugView: DebugView = DebugView.Off,
+    /** The refresh rate asked of the display. Auto by default: at most 60 made frames a second on top of the clip's. */
+    val refresh: RefreshTarget = RefreshTarget.Auto,
     val fullscreen: Boolean = false,
+    /** In full screen, whether the transport (seek bar and buttons) is showing. A tap on the picture toggles it. */
+    val fullscreenControls: Boolean = false,
 ) {
     public enum class Phase { Idle, Preparing, Ready, Playing, Paused, Ended, Failed }
 }
@@ -46,11 +51,17 @@ public sealed interface PlayerEvent {
     /** The user switched between duplicating and blending frames. The view model forwards the new mode to the engine. */
     public data object InterpolationToggled : PlayerEvent
 
+    /** The user stepped from auto to 60 Hz to 120 Hz. The view model forwards the new rate to the engine. */
+    public data object RefreshToggled : PlayerEvent
+
     /** The user stepped to the next diagnostic view. The view model forwards the new view to the engine. */
     public data object DebugViewCycled : PlayerEvent
 
     /** Enters or leaves full screen. The picture fills the window, and the host hides everything else. */
     public data object FullscreenToggled : PlayerEvent
+
+    /** The user tapped the picture. In full screen this shows or hides the transport. */
+    public data object VideoTapped : PlayerEvent
 }
 
 public sealed interface PlayerEffect {

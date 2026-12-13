@@ -3,6 +3,7 @@ package com.example.smoothplayer.feature.player.playback
 import com.example.smoothplayer.engine.api.model.DebugView
 import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 
 /** Pure state transitions for the player screen. No Android imports, so it runs in JVM tests. */
 internal object PlayerReducer {
@@ -20,7 +21,10 @@ internal object PlayerReducer {
         PlayerEvent.BenchToggled -> state.copy(benchRunning = !state.benchRunning)
         PlayerEvent.InterpolationToggled -> state.copy(interpolation = state.interpolation.other())
         PlayerEvent.DebugViewCycled -> state.copy(debugView = state.debugView.next())
-        PlayerEvent.FullscreenToggled -> state.copy(fullscreen = !state.fullscreen)
+        PlayerEvent.RefreshToggled -> state.copy(refresh = state.refresh.other())
+        // Full screen starts with the transport hidden, so the picture gets the whole screen.
+        PlayerEvent.FullscreenToggled -> state.copy(fullscreen = !state.fullscreen, fullscreenControls = false)
+        PlayerEvent.VideoTapped -> if (state.fullscreen) state.copy(fullscreenControls = !state.fullscreenControls) else state
     }
 
     /** Duplicate, then blend, then motion-compensated, then back to duplicate. */
@@ -28,6 +32,13 @@ internal object PlayerReducer {
         InterpolationMode.Duplicate -> InterpolationMode.Blend
         InterpolationMode.Blend -> InterpolationMode.MotionCompensated
         InterpolationMode.MotionCompensated -> InterpolationMode.Duplicate
+    }
+
+    /** Auto, then 60 Hz, then 120 Hz, then back to auto. */
+    private fun RefreshTarget.other(): RefreshTarget = when (this) {
+        RefreshTarget.Auto -> RefreshTarget.Hz60
+        RefreshTarget.Hz60 -> RefreshTarget.Hz120
+        RefreshTarget.Hz120 -> RefreshTarget.Auto
     }
 
     /** Normal picture, then motion vectors, match error and warp confidence, then back to normal. */

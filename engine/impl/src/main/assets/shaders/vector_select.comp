@@ -1,0 +1,77 @@
+#version 310 es
+// Dense motion for the warp: one vector per fine motion-luma pixel, chosen from the pair's block field for the phase
+// u_t between the previous frame and the next. The block field has one vector per BLOCK_SIZE x BLOCK_SIZE luma
+// pixels. Sampled bilinearly, it mixes a moving object's vector with the background's along the object's edge, and
+// that half-way shift matches neither frame, which leaves a ghost beside the object. So each luma pixel q tries:
+//   - the bilinear field at q, which keeps smooth motion smooth;
+//   - the whole vectors of the block q is in and its eight neighbours: at an edge, one of them is the object's own
+//     motion and another the background's.
+// A candidate v scores the mean absolute luma difference between a small patch of the previous frame at q - t v and
+// the same patch of the next frame at q + (1 - t) v (PATCH_SIDE x PATCH_SIDE taps, PATCH_STEP luma pixels apart). One
+// pixel is not enough: on a flat background many wrong vectors match black against black, and only a patch reaches
+// the object's edge. A block candidate must beat the bilinear one by BLOCK_CANDIDATE_BIAS, so an even field stays as
+// it is. The defines come from GpuMotionSearch.kt.
+//
+// IN : u_prevLuma, u_nextLuma (fine motion luma, R8, u_planeSize), u_field (binding BINDING_SELECT_FIELD, the block
+//      field: RGBA16F, x, y = vector in luma pixels, z = residual, w = deviation), u_t (phase, 0 = previous frame)
+// OUT: u_vectorImage (RGBA16F, u_planeSize): x, y = chosen vector in luma pixels, z = its block's residual (the
+//      bilinear residual for the bilinear candidate), w = its patch difference (0..1)
+// DISPATCH: ceil(u_planeSize / SELECT_WORKGROUP_SIDE) groups, one invocation per luma pixel
+precision highp float;
+precision highp int;
+
+layout(local_size_x = SELECT_WORKGROUP_SIDE, local_size_y = SELECT_WORKGROUP_SIDE) in;
+
+layout(binding = BINDING_PREV_LUMA) uniform mediump sampler2D u_prevLuma;
+layout(binding = BINDING_NEXT_LUMA) uniform mediump sampler2D u_nextLuma;
+layout(binding = BINDING_SELECT_FIELD) uniform highp sampler2D u_field;
+layout(rgba16f, binding = BINDING_MOTION_IMAGE) writeonly uniform highp image2D u_vectorImage;
+layout(location = LOC_PLANE_SIZE) uniform ivec2 u_planeSize;
+layout(location = LOC_PHASE) uniform float u_t;
+
+const int PATCH_RADIUS = 1;
+const float PATCH_STEP = 2.0;
+const float PATCH_TAPS = float((2 * PATCH_RADIUS + 1) * (2 * PATCH_RADIUS + 1));
+const float BLOCK_CANDIDATE_BIAS = 0.01;
+const int NEIGHBOUR_RADIUS = 1;
+const float HALF_PIXEL = 0.5;
+
+/** Mean absolute luma difference of the patches the vector [vector] (luma pixels) pairs up around [uv]. */
+float patchDifference(vec2 uv, vec2 vector, vec2 texel) {
+    vec2 uvPrev = uv - u_t * vector * texel;
+    vec2 uvNext = uv + (1.0 - u_t) * vector * texel;
+    float sum = 0.0;
+    for (int y = -PATCH_RADIUS; y <= PATCH_RADIUS; y++) {
+        for (int x = -PATCH_RADIUS; x <= PATCH_RADIUS; x++) {
+            vec2 offset = vec2(float(x), float(y)) * PATCH_STEP * texel;
+            sum += abs(texture(u_prevLuma, uvPrev + offset).r - texture(u_nextLuma, uvNext + offset).r);
+        }
+    }
+    return sum / PATCH_TAPS;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, u_planeSize))) return;
+    vec2 texel = 1.0 / vec2(u_planeSize);
+    vec2 uv = (vec2(pixel) + HALF_PIXEL) * texel;
+    ivec2 grid = textureSize(u_field, 0);
+
+    vec4 best = texture(u_field, (vec2(pixel) + HALF_PIXEL) / vec2(grid * BLOCK_SIZE));
+    float bestDifference = patchDifference(uv, best.xy, texel);
+    float bestScore = bestDifference;
+
+    ivec2 home = min(pixel / BLOCK_SIZE, grid - 1);
+    for (int y = -NEIGHBOUR_RADIUS; y <= NEIGHBOUR_RADIUS; y++) {
+        for (int x = -NEIGHBOUR_RADIUS; x <= NEIGHBOUR_RADIUS; x++) {
+            vec4 block = texelFetch(u_field, clamp(home + ivec2(x, y), ivec2(0), grid - 1), 0);
+            float difference = patchDifference(uv, block.xy, texel);
+            if (difference + BLOCK_CANDIDATE_BIAS < bestScore) {
+                best = block;
+                bestDifference = difference;
+                bestScore = difference + BLOCK_CANDIDATE_BIAS;
+            }
+        }
+    }
+    imageStore(u_vectorImage, pixel, vec4(best.xyz, bestDifference));
+}

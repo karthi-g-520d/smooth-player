@@ -3,6 +3,7 @@ package com.example.smoothplayer.engine.api.model
 /**
  * One second of playback measurements for the debug overlay. Null means the device cannot measure the value.
  *
+ * @property displayFps real (decoded) frames shown per second, over the last second.
  * @property avDrift video PTS minus the audio clock for the last frame shown. Null without an audio track.
  * @property logPath the CSV file being written, or null when logging is off.
  * @property benchPath the benchmark CSV being written, or null when no benchmark run is on.
@@ -10,6 +11,10 @@ package com.example.smoothplayer.engine.api.model
 public data class PlaybackStats(
     val displayFps: Float = 0f,
     val contentFps: Float = 0f,
+    /** Frames per second the app made itself (warped or blended) and drew, over the last second. */
+    val generatedFps: Float = 0f,
+    /** Pictures drawn to the screen per second, real and generated together, over the last second. */
+    val outputFps: Float = 0f,
     val renderedFrames: Long = 0L,
     val droppedFrames: Long = 0L,
     val avDrift: Micros? = null,

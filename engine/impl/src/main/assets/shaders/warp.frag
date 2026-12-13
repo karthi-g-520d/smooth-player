@@ -1,7 +1,9 @@
 #version 310 es
 // Motion-compensated in-between frame at phase u_t between frame A (binding 0) and frame B (binding 1), from the pair's
-// motion field (binding 2). The field holds, per block of B, the motion v from A to B (B(p) ~ A(p - v)) in motion-luma
-// pixels. It is sampled bilinearly, so the vectors change smoothly from block to block.
+// motion field (binding 2): the motion v from A to B (B(p) ~ A(p - v)) in motion-luma pixels. For a full-weight warp
+// it is the per-pixel field vector_select.comp chose for this phase, one texel per motion-luma pixel, so an object's
+// edge takes the object's own vector. Otherwise it is the block field, one texel per block. Either is sampled
+// bilinearly.
 //
 // For the output pixel p, with v the field at p:
 //   cA = A(p - t v), cB = B(p + (1 - t) v), warped = ((1 - t) cA + t cB) / weights

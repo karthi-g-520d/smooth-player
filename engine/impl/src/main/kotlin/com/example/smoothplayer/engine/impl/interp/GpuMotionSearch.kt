@@ -11,8 +11,10 @@ private const val COARSE_SHADER_ASSET = "shaders/motion_coarse.comp"
 private const val SEARCH_SHADER_ASSET = "shaders/motion_search.comp"
 private const val MEDIAN_SHADER_ASSET = "shaders/motion_median.comp"
 private const val STATS_SHADER_ASSET = "shaders/motion_stats.comp"
+private const val SELECT_SHADER_ASSET = "shaders/vector_select.comp"
 private const val SEARCH_WORKGROUP_SIZE = 64
 private const val MEDIAN_WORKGROUP_SIDE = 8
+private const val SELECT_WORKGROUP_SIDE = 8
 // The GLES 3.1 minimum for invocations per work group is 128, so one group of 128 runs everywhere.
 private const val STATS_WORKGROUP_SIZE = 128
 private const val MIN_GLES_MAJOR = 3
@@ -25,6 +27,7 @@ private const val BYTES_PER_BLOCK = 24
 private const val BYTES_PER_COARSE_BLOCK = 8
 private const val BINDING_PREV_LUMA = 0
 private const val BINDING_NEXT_LUMA = 1
+private const val BINDING_SELECT_FIELD = 2
 private const val BINDING_RAW_FIELD = 0
 private const val BINDING_FILTERED_FIELD = 1
 private const val BINDING_COARSE_FIELD = 2
@@ -33,6 +36,7 @@ private const val BINDING_MOTION_IMAGE = 0
 private const val BINDING_VERDICT_IMAGE = 1
 private const val LOC_PLANE_SIZE = 0
 private const val LOC_GRID = 1
+private const val LOC_PHASE = 2
 
 /**
  * The GPU form of [estimateMotion], as three GLES 3.1 compute passes, each one dispatch over every block: the coarse
@@ -40,7 +44,9 @@ private const val LOC_GRID = 1
  * defines the result. Integer vectors match it exactly; subpixel offsets and residuals match to float rounding.
  * An optional fourth pass, one work group, writes the pair's stats ([pairStats] defines them) for the warp's decisions.
  *
- * The median pass writes the field texture the caller passes, or [motionTexture], which the warp samples.
+ * The median pass writes the field texture the caller passes, or [motionTexture]. Before each warped draw,
+ * [selectVectors] turns a pair's block field into one vector per luma pixel for the draw's phase, in [vectorTexture],
+ * which the warp samples.
  *
  * Only the GL thread may use this class, with a GLES 3.1 context current. [close] frees its buffers and programs.
  */
@@ -50,6 +56,7 @@ internal class GpuMotionSearch private constructor(
     private val searchProgram: Int,
     private val medianProgram: Int,
     private val statsProgram: Int,
+    private val selectProgram: Int,
 ) : AutoCloseable {
     private val buffers = IntArray(BUFFER_COUNT)
     private var planeWidth = 0
@@ -71,6 +78,13 @@ internal class GpuMotionSearch private constructor(
      * 0 before [run].
      */
     var motionTexture: Int = 0
+        private set
+
+    /**
+     * RGBA16F, one texel per fine luma pixel: the vector [selectVectors] chose in luma pixels in x and y, its block's
+     * residual in z, its patch difference in w. 0 before the first [run] or [selectVectors].
+     */
+    var vectorTexture: Int = 0
         private set
 
     /**
@@ -149,6 +163,31 @@ internal class GpuMotionSearch private constructor(
         GLES31.glBindBufferBase(GLES31.GL_SHADER_STORAGE_BUFFER, BINDING_FILTERED_FIELD, 0)
     }
 
+    /**
+     * Picks one vector per luma pixel of a [width] by [height] plane for the in-between at phase [t] (0 = [prevLuma]'s
+     * frame, 1 = [nextLuma]'s), from the pair's block [fieldTexture] as [run] wrote it. Each pixel takes the bilinear
+     * field or one of the nine whole-block vectors around it, whichever lines up a patch of the two frames best (see
+     * vector_select.comp). The result is in [vectorTexture] for later GL commands.
+     */
+    fun selectVectors(prevLuma: Int, nextLuma: Int, fieldTexture: Int, width: Int, height: Int, t: Float) {
+        ensureSize(width, height)
+        GLES31.glUseProgram(selectProgram)
+        bindLuma(prevLuma, nextLuma)
+        GLES31.glActiveTexture(GLES31.GL_TEXTURE0 + BINDING_SELECT_FIELD)
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, fieldTexture)
+        GLES31.glBindImageTexture(
+            BINDING_MOTION_IMAGE, vectorTexture, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES31.GL_RGBA16F,
+        )
+        GLES31.glUniform2i(LOC_PLANE_SIZE, width, height)
+        GLES31.glUniform1f(LOC_PHASE, t)
+        GLES31.glDispatchCompute(ceilDiv(width, SELECT_WORKGROUP_SIDE), ceilDiv(height, SELECT_WORKGROUP_SIDE), 1)
+        // The warp samples the vectors next.
+        GLES31.glMemoryBarrier(GLES31.GL_TEXTURE_FETCH_BARRIER_BIT)
+        GLES31.glBindImageTexture(BINDING_MOTION_IMAGE, 0, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES31.GL_RGBA16F)
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, 0)
+        GLES31.glActiveTexture(GLES31.GL_TEXTURE0)
+    }
+
     private fun bindLuma(prev: Int, next: Int) {
         GLES31.glActiveTexture(GLES31.GL_TEXTURE0 + BINDING_PREV_LUMA)
         GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, prev)
@@ -187,6 +226,7 @@ internal class GpuMotionSearch private constructor(
         GLES31.glDeleteProgram(searchProgram)
         GLES31.glDeleteProgram(medianProgram)
         GLES31.glDeleteProgram(statsProgram)
+        GLES31.glDeleteProgram(selectProgram)
     }
 
     /** Sizes the field buffers and texture for a [width] by [height] plane. Only a new size reallocates. */
@@ -208,25 +248,32 @@ internal class GpuMotionSearch private constructor(
         }
         GLES31.glBindBuffer(GLES31.GL_SHADER_STORAGE_BUFFER, 0)
 
+        // Linear, so the warp and the vector selection can sample the block field bilinearly.
+        motionTexture = createFieldTexture(columns, rows)
+        vectorTexture = createFieldTexture(width, height)
+    }
+
+    /** An immutable RGBA16F texture, linear with clamped edges. */
+    private fun createFieldTexture(width: Int, height: Int): Int {
         val ids = IntArray(1)
         GLES31.glGenTextures(1, ids, 0)
-        motionTexture = ids[0]
-        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, motionTexture)
-        GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_RGBA16F, columns, rows)
-        // Linear, so the warp can upsample the block field bilinearly.
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, ids[0])
+        GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_RGBA16F, width, height)
         GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MIN_FILTER, GLES31.GL_LINEAR)
         GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MAG_FILTER, GLES31.GL_LINEAR)
         GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_S, GLES31.GL_CLAMP_TO_EDGE)
         GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_T, GLES31.GL_CLAMP_TO_EDGE)
         GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, 0)
+        return ids[0]
     }
 
     private fun releaseFieldStorage() {
         if (motionTexture == 0) return
         GLES31.glDeleteBuffers(buffers.size, buffers, 0)
-        GLES31.glDeleteTextures(1, intArrayOf(motionTexture), 0)
+        GLES31.glDeleteTextures(2, intArrayOf(motionTexture, vectorTexture), 0)
         buffers.fill(0)
         motionTexture = 0
+        vectorTexture = 0
         planeWidth = 0
         planeHeight = 0
     }
@@ -238,6 +285,9 @@ internal class GpuMotionSearch private constructor(
         private const val BUFFER_COUNT = 3
         private val CONFIG = MotionSearchConfig()
         private val BLOCK_SIZE = CONFIG.blockSize
+        private val SHADER_ASSETS = listOf(
+            COARSE_SHADER_ASSET, SEARCH_SHADER_ASSET, MEDIAN_SHADER_ASSET, STATS_SHADER_ASSET, SELECT_SHADER_ASSET,
+        )
 
         /** Motion-luma pixels per block side, for callers without an instance. */
         val BLOCK_SIDE: Int = BLOCK_SIZE
@@ -252,7 +302,7 @@ internal class GpuMotionSearch private constructor(
         fun rowsFor(height: Int): Int = ceilDiv(height, BLOCK_SIZE)
 
         /**
-         * Builds the three programs for the default [MotionSearchConfig]. Null when the context is older than GLES 3.1.
+         * Builds the programs for the default [MotionSearchConfig]. Null when the context is older than GLES 3.1.
          * Throws when a shader does not compile or link, with the driver's log.
          */
         fun createIfSupported(assets: AssetManager): GpuMotionSearch? {
@@ -265,14 +315,12 @@ internal class GpuMotionSearch private constructor(
             val defines = defines(CONFIG)
             val programs = mutableListOf<Int>()
             try {
-                for (asset in listOf(COARSE_SHADER_ASSET, SEARCH_SHADER_ASSET, MEDIAN_SHADER_ASSET, STATS_SHADER_ASSET)) {
-                    programs += linkCompute(withDefines(loadAsset(assets, asset), defines))
-                }
+                for (asset in SHADER_ASSETS) programs += linkCompute(withDefines(loadAsset(assets, asset), defines))
             } catch (e: IllegalStateException) {
                 programs.forEach(GLES31::glDeleteProgram)
                 throw e
             }
-            return GpuMotionSearch(programs[0], programs[1], programs[2], programs[3])
+            return GpuMotionSearch(programs[0], programs[1], programs[2], programs[3], programs[4])
         }
 
         /** The shader constants. Kotlin is their only source, so the two sides cannot drift. */
@@ -298,6 +346,7 @@ internal class GpuMotionSearch private constructor(
                 #define CANDIDATE_BITS $candidateBits
                 #define SEARCH_WORKGROUP_SIZE $SEARCH_WORKGROUP_SIZE
                 #define MEDIAN_WORKGROUP_SIDE $MEDIAN_WORKGROUP_SIDE
+                #define SELECT_WORKGROUP_SIDE $SELECT_WORKGROUP_SIDE
                 #define STATS_WORKGROUP_SIZE $STATS_WORKGROUP_SIZE
                 #define LOW_CONFIDENCE_RESIDUAL $LOW_CONFIDENCE_RESIDUAL
                 #define FLAT_DEVIATION $FLAT_DEVIATION
@@ -306,6 +355,7 @@ internal class GpuMotionSearch private constructor(
                 #define BINDING_STATS $BINDING_STATS
                 #define BINDING_PREV_LUMA $BINDING_PREV_LUMA
                 #define BINDING_NEXT_LUMA $BINDING_NEXT_LUMA
+                #define BINDING_SELECT_FIELD $BINDING_SELECT_FIELD
                 #define BINDING_RAW_FIELD $BINDING_RAW_FIELD
                 #define BINDING_FILTERED_FIELD $BINDING_FILTERED_FIELD
                 #define BINDING_COARSE_FIELD $BINDING_COARSE_FIELD
@@ -318,6 +368,7 @@ internal class GpuMotionSearch private constructor(
                 #define CUT_NONE_MATCHED_HISTOGRAM ${cut.cutNoneMatchedHistogram}
                 #define LOC_PLANE_SIZE $LOC_PLANE_SIZE
                 #define LOC_GRID $LOC_GRID
+                #define LOC_PHASE $LOC_PHASE
             """.trimIndent()
         }
 

@@ -1,7 +1,10 @@
 package com.example.smoothplayer
 
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -60,8 +63,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setPlayerFullscreen(fullscreen: Boolean) {
+    /**
+     * Full screen hides the capability pane and the system bars, lets the picture reach into the camera cutout, and
+     * turns the screen to match the video: either landscape side for a wide video, following the sensor. Leaving full
+     * screen gives the orientation back to the user's rotation setting.
+     */
+    private fun setPlayerFullscreen(fullscreen: Boolean, landscape: Boolean) {
         playerFullscreen = fullscreen
+        requestedOrientation = when {
+            !fullscreen -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (fullscreen) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+            }
+        }
         findViewById<View>(R.id.fragment_container).visibility = if (fullscreen) View.GONE else View.VISIBLE
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         if (fullscreen) {

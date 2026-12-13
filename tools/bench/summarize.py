@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarizes Step 8 benchmark logs (fi-bench v1 CSVs from the player's Bench button) against the Go/No-Go gates.
+"""Summarizes Step 8 benchmark logs (fi-bench v1–v3 CSVs from the player's Bench button) against the Go/No-Go gates.
 
 Usage: python3 tools/bench/summarize.py fi-bench-*.csv [--markdown out.md]
 
@@ -13,7 +13,7 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 
-SCHEMAS = ("# fi-bench v1", "# fi-bench v2")
+SCHEMAS = ("# fi-bench v1", "# fi-bench v2", "# fi-bench v3")
 STAGE_BAR_MS = 10.0          # Gate 1: interpolation under 10 ms per generated frame
 SUSTAINED_S = 600            # Gate 1: sustained 10+ minutes
 CADENCE_BAR = 99.0           # Gate 2
@@ -164,7 +164,15 @@ def summarize(run):
     near_misses = [(num(r, "elapsed_s"), num(r, "top_pair_unmatched"), num(r, "top_pair_tone")) for r in rows
                    if r.get("top_pair_tone") and num(r, "top_pair_tone") >= NEAR_MISS_TONE]
 
+    # v3 logs: refresh rate in use, and real, generated and total pictures per second.
+    refresh = sorted({num(r, "refresh_hz") for r in rows if r.get("refresh_hz")})
+    real_fps = [num(r, "display_fps") for r in rows if r.get("output_fps")]
+    generated_fps = [num(r, "generated_fps") for r in rows if r.get("output_fps")]
+    output_fps = [num(r, "output_fps") for r in rows if r.get("output_fps")]
+    frames = (statistics.mean(real_fps), statistics.mean(generated_fps), statistics.mean(output_fps)) if output_fps else None
+
     return {
+        "refresh": refresh, "frames": frames,
         "clip": run.meta.get("clip", ""), "size": run.meta.get("size", ""), "label": run.meta.get("label", ""),
         "device": run.meta.get("device", ""), "mode": run.mode, "file": run.path, "duration_s": duration,
         "cadence": cadence, "worst_second": min(per_second) if per_second else None, "stutter_seconds": len(stutters),
@@ -230,6 +238,10 @@ def render(summaries):
                      f"{s['stutter_seconds']} seconds under {STUTTER_SECOND:.0f}% in {s['stutter_events']} events"
                      f"{', periodic about every %.0f s' % s['stutter_period_s'] if s['periodic_stutter'] else ''} |")
         lines.append(f"| Dropped frames | {fmt(s['drops'], '', 0)} |")
+        if s["frames"]:
+            real, generated, output = s["frames"]
+            hz = "/".join(f"{h:.0f}" for h in s["refresh"])
+            lines.append(f"| Pictures per second (refresh {hz} Hz) | real {real:.1f}, generated {generated:.1f}, shown {output:.1f} |")
         if s["drift_ms"]:
             lines.append(f"| A/V drift | {min(s['drift_ms']):.0f} to {max(s['drift_ms']):.0f} ms |")
         for key, label in (("copy_ms", "Copy + luma"), ("me_ms", "Motion search"), ("warp_ms", "Warp draw")):

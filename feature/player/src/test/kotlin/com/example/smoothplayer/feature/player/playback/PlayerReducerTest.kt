@@ -6,6 +6,7 @@ import com.example.smoothplayer.engine.api.model.EngineState
 import com.example.smoothplayer.engine.api.model.InterpolationMode
 import com.example.smoothplayer.engine.api.model.Micros
 import com.example.smoothplayer.engine.api.model.PlaybackStats
+import com.example.smoothplayer.engine.api.model.RefreshTarget
 import com.example.smoothplayer.engine.api.model.VideoInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -109,6 +110,33 @@ class PlayerReducerTest {
         val motion = PlayerReducer.reduce(blend, PlayerEvent.InterpolationToggled)
         assertEquals(InterpolationMode.MotionCompensated, motion.interpolation)
         assertEquals(InterpolationMode.Duplicate, PlayerReducer.reduce(motion, PlayerEvent.InterpolationToggled).interpolation)
+    }
+
+    @Test
+    fun `full screen starts with the transport hidden and a tap on the picture toggles it`() {
+        val full = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.FullscreenToggled)
+        assertEquals(false, full.fullscreenControls)
+        val shown = PlayerReducer.reduce(full, PlayerEvent.VideoTapped)
+        assertEquals(true, shown.fullscreenControls)
+        assertEquals(false, PlayerReducer.reduce(shown, PlayerEvent.VideoTapped).fullscreenControls)
+        val left = PlayerReducer.reduce(shown, PlayerEvent.FullscreenToggled)
+        assertEquals(false, left.fullscreen)
+        assertEquals(false, left.fullscreenControls)
+    }
+
+    @Test
+    fun `a tap on the picture outside full screen changes nothing`() {
+        assertEquals(PlayerUiState(), PlayerReducer.reduce(PlayerUiState(), PlayerEvent.VideoTapped))
+    }
+
+    @Test
+    fun `the refresh button steps from auto to 60 Hz to 120 Hz and back`() {
+        assertEquals(RefreshTarget.Auto, PlayerUiState().refresh)
+        val sixty = PlayerReducer.reduce(PlayerUiState(), PlayerEvent.RefreshToggled)
+        assertEquals(RefreshTarget.Hz60, sixty.refresh)
+        val fast = PlayerReducer.reduce(sixty, PlayerEvent.RefreshToggled)
+        assertEquals(RefreshTarget.Hz120, fast.refresh)
+        assertEquals(RefreshTarget.Auto, PlayerReducer.reduce(fast, PlayerEvent.RefreshToggled).refresh)
     }
 
     @Test

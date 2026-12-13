@@ -36,8 +36,20 @@ internal fun decideFrame(framePts: Micros, clock: Micros, stalled: Boolean): Fra
 }
 
 /**
- * While blending, the frame after the last one released goes to the surface as soon as that last frame is due.
- * The GL thread then holds both ends of the next blend before the screen needs them. Duplicate mode never prefetches.
+ * Frames go to the surface up to two ahead of the screen: the next frame is sent once the frame
+ * released before the last one ([previousReleased]) is due, or, right after a seek when there is no such frame, once
+ * the last one is. So when the screen reaches a frame, the frame after it has already been copied and its pair's motion
+ * search has run, and the first in-betweens of the pair are warped instead of blended while the search catches up.
+ * One frame ahead was not enough at 90 and 120 Hz: the next frame arrived as its pair started, and the in-betweens
+ * before its search finished showed a blend. Duplicate mode prefetches too: the renderer picks the frame by content time
+ * from the ring, so a frame sent early waits there instead of showing early, and one sent half a refresh before it
+ * was due (4 ms at 120 Hz) was often copied too late and stuttered.
  */
-internal fun shouldPrefetchNext(blending: Boolean, lastReleased: Micros?, clock: Micros): Boolean =
-    blending && lastReleased != null && lastReleased <= clock
+internal fun shouldPrefetchNext(
+    lastReleased: Micros?,
+    previousReleased: Micros?,
+    clock: Micros,
+): Boolean {
+    if (lastReleased == null) return false
+    return lastReleased <= clock || (previousReleased != null && previousReleased <= clock)
+}
